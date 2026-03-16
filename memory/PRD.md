@@ -53,11 +53,18 @@ EIPI Finance is a full-stack web application for an influencer marketing agency 
 - Campaign list with filters (status, BD owner)
 - Campaign detail view
 
-### ✅ Notifications (COMPLETED)
-- Real-time notifications (polling every 5 seconds)
-- Notification bell with unread count
-- Sound and animation for new notifications
-- Mark all as read functionality
+### ✅ Notifications with Audio (COMPLETED - March 16, 2026)
+- Real-time notifications via Supabase Realtime subscription + polling backup
+- **5 Different notification sounds using Web Audio API**:
+  - Sound 1: New Registration - two short beeps (CEO/admin only)
+  - Sound 2: New Upload - three ascending beeps (CEO/admin only)  
+  - Sound 3: Campaign Approved - pleasant two tone ding (BD team/sales manager)
+  - Sound 4: Campaign Rejected - low single tone (uploader only)
+  - Sound 5: Campaign Code Generated - celebratory three tones (sales manager/sales team)
+- Bell icon shakes and bounces for 2 seconds on new notification
+- Toast popup in bottom-right corner, stays for 5 seconds
+- Red pulsing badge shows unread count
+- Works on mobile browsers (Web Audio API)
 
 ### ✅ User Management (COMPLETED)
 - Admin/CEO can view all users
