@@ -698,97 +698,334 @@ const RegisterPage = ({ onShowLogin }) => {
   );
 };
 
-// Notification Sound Generator using Web Audio API
-const playNotificationSound = () => {
+// =============================================
+// NOTIFICATION SOUND SYSTEM using Web Audio API
+// =============================================
+
+// Sound 1: New Registration - two short beeps (CEO/admin only)
+const playRegistrationSound = () => {
   try {
-    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
     
-    // First tone (higher pitch)
-    const osc1 = audioContext.createOscillator();
-    const gain1 = audioContext.createGain();
+    // First beep
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
     osc1.connect(gain1);
-    gain1.connect(audioContext.destination);
-    osc1.frequency.value = 880; // A5 note
+    gain1.connect(ctx.destination);
+    osc1.frequency.value = 800;
     osc1.type = 'sine';
-    gain1.gain.setValueAtTime(0.3, audioContext.currentTime);
-    gain1.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.15);
-    osc1.start(audioContext.currentTime);
-    osc1.stop(audioContext.currentTime + 0.15);
+    gain1.gain.setValueAtTime(0.4, ctx.currentTime);
+    gain1.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
+    osc1.start(ctx.currentTime);
+    osc1.stop(ctx.currentTime + 0.1);
     
-    // Second tone (slightly lower, delayed)
-    const osc2 = audioContext.createOscillator();
-    const gain2 = audioContext.createGain();
+    // Second beep
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
     osc2.connect(gain2);
-    gain2.connect(audioContext.destination);
-    osc2.frequency.value = 1174.66; // D6 note
+    gain2.connect(ctx.destination);
+    osc2.frequency.value = 800;
     osc2.type = 'sine';
-    gain2.gain.setValueAtTime(0, audioContext.currentTime + 0.1);
-    gain2.gain.setValueAtTime(0.3, audioContext.currentTime + 0.1);
-    gain2.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
-    osc2.start(audioContext.currentTime + 0.1);
-    osc2.stop(audioContext.currentTime + 0.3);
+    gain2.gain.setValueAtTime(0.4, ctx.currentTime + 0.15);
+    gain2.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
+    osc2.start(ctx.currentTime + 0.15);
+    osc2.stop(ctx.currentTime + 0.25);
     
-    // Cleanup
-    setTimeout(() => audioContext.close(), 500);
+    setTimeout(() => ctx.close(), 500);
   } catch (err) {
-    console.error('Failed to play notification sound:', err);
+    console.error('Sound error:', err);
   }
 };
 
-// Notification Bell Component
+// Sound 2: New Upload - three ascending beeps (CEO/admin only)
+const playUploadSound = () => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const notes = [523.25, 659.25, 783.99]; // C5, E5, G5
+    
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.value = freq;
+      osc.type = 'sine';
+      const startTime = ctx.currentTime + i * 0.12;
+      gain.gain.setValueAtTime(0.35, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.1);
+      osc.start(startTime);
+      osc.stop(startTime + 0.1);
+    });
+    
+    setTimeout(() => ctx.close(), 600);
+  } catch (err) {
+    console.error('Sound error:', err);
+  }
+};
+
+// Sound 3: Campaign Approved - pleasant two tone ding (BD team/sales manager)
+const playApprovedSound = () => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    // First ding (higher)
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.frequency.value = 880; // A5
+    osc1.type = 'sine';
+    gain1.gain.setValueAtTime(0.4, ctx.currentTime);
+    gain1.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+    osc1.start(ctx.currentTime);
+    osc1.stop(ctx.currentTime + 0.3);
+    
+    // Second ding (even higher, harmonious)
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    osc2.connect(gain2);
+    gain2.connect(ctx.destination);
+    osc2.frequency.value = 1318.51; // E6
+    osc2.type = 'sine';
+    gain2.gain.setValueAtTime(0.3, ctx.currentTime + 0.1);
+    gain2.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+    osc2.start(ctx.currentTime + 0.1);
+    osc2.stop(ctx.currentTime + 0.5);
+    
+    setTimeout(() => ctx.close(), 700);
+  } catch (err) {
+    console.error('Sound error:', err);
+  }
+};
+
+// Sound 4: Campaign Rejected - low single tone (uploader only)
+const playRejectedSound = () => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = 220; // A3 (low tone)
+    osc.type = 'sine';
+    gain.gain.setValueAtTime(0.4, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.5);
+    
+    setTimeout(() => ctx.close(), 600);
+  } catch (err) {
+    console.error('Sound error:', err);
+  }
+};
+
+// Sound 5: Campaign Code Generated - celebratory three tone (sales manager/sales team)
+const playCampaignCodeSound = () => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const notes = [523.25, 659.25, 1046.50]; // C5, E5, C6 (major chord arpeggio)
+    
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.value = freq;
+      osc.type = 'sine';
+      const startTime = ctx.currentTime + i * 0.15;
+      gain.gain.setValueAtTime(0.35, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.25);
+      osc.start(startTime);
+      osc.stop(startTime + 0.25);
+    });
+    
+    setTimeout(() => ctx.close(), 800);
+  } catch (err) {
+    console.error('Sound error:', err);
+  }
+};
+
+// Default notification sound (fallback)
+const playDefaultSound = () => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = 587.33; // D5
+    osc.type = 'sine';
+    gain.gain.setValueAtTime(0.3, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.2);
+    
+    setTimeout(() => ctx.close(), 300);
+  } catch (err) {
+    console.error('Sound error:', err);
+  }
+};
+
+// Play appropriate sound based on notification type and user role
+const playNotificationSoundByType = (notificationType, userRole) => {
+  switch (notificationType) {
+    case 'user_registration':
+      // Only CEO and Admin hear registration sounds
+      if (['ceo', 'admin'].includes(userRole)) {
+        playRegistrationSound();
+      }
+      break;
+    case 'campaign_pending_approval':
+      // Only CEO and Admin hear upload sounds
+      if (['ceo', 'admin'].includes(userRole)) {
+        playUploadSound();
+      }
+      break;
+    case 'campaign_approved':
+      // BD team and sales manager hear approved sounds
+      if (['bd_team', 'sales_team', 'sales_manager', 'finance'].includes(userRole)) {
+        playApprovedSound();
+      } else if (['ceo', 'admin'].includes(userRole)) {
+        playCampaignCodeSound(); // CEO/Admin hear campaign code sound
+      }
+      break;
+    case 'campaign_rejected':
+      // Everyone can hear rejected sound (but it's usually sent to uploader only)
+      playRejectedSound();
+      break;
+    case 'registration_approved':
+    case 'registration_rejected':
+      // User approval notifications
+      playDefaultSound();
+      break;
+    default:
+      playDefaultSound();
+      break;
+  }
+};
+
+// Notification Bell Component with Supabase Realtime
 const NotificationBell = ({ user }) => {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
-  const previousCountRef = useRef(null);
   const isInitialLoadRef = useRef(true);
+  const processedIdsRef = useRef(new Set());
+  const supabaseRef = useRef(null);
 
+  // Initialize Supabase client for realtime
+  useEffect(() => {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    
+    if (supabaseUrl && supabaseAnonKey && typeof window !== 'undefined') {
+      import('@supabase/supabase-js').then(({ createClient }) => {
+        supabaseRef.current = createClient(supabaseUrl, supabaseAnonKey);
+      });
+    }
+  }, []);
+
+  // Fetch initial notifications
   const fetchNotifications = useCallback(async () => {
     try {
       const data = await api('notifications');
       const newNotifications = data.notifications || [];
       const newUnreadCount = data.unreadCount || 0;
       
-      // Check if this is a NEW notification (not initial load)
-      if (!isInitialLoadRef.current && previousCountRef.current !== null) {
-        if (newUnreadCount > previousCountRef.current) {
-          // New notification arrived - play sound and shake
-          playNotificationSound();
-          setIsShaking(true);
-          setTimeout(() => setIsShaking(false), 1000);
-          
-          // Show toast for new notification
-          if (newNotifications.length > 0 && newNotifications[0]) {
-            toast(newNotifications[0].title, {
-              description: newNotifications[0].message,
-            });
-          }
-        }
+      // On initial load, track all existing notification IDs
+      if (isInitialLoadRef.current) {
+        newNotifications.forEach(n => processedIdsRef.current.add(n.id));
+        isInitialLoadRef.current = false;
       }
       
-      // Update state
       setNotifications(newNotifications);
       setUnreadCount(newUnreadCount);
-      previousCountRef.current = newUnreadCount;
-      isInitialLoadRef.current = false;
-      
     } catch (err) {
       console.error('Failed to fetch notifications:', err);
     }
   }, []);
 
+  // Handle new realtime notification
+  const handleNewNotification = useCallback((payload) => {
+    const newNotification = payload.new;
+    
+    // Only process if this notification is for current user and not already processed
+    if (newNotification.user_id !== user.id) return;
+    if (processedIdsRef.current.has(newNotification.id)) return;
+    
+    // Mark as processed
+    processedIdsRef.current.add(newNotification.id);
+    
+    // Play sound based on notification type
+    playNotificationSoundByType(newNotification.type, user.role);
+    
+    // Trigger bell animation
+    setIsShaking(true);
+    setTimeout(() => setIsShaking(false), 2000);
+    
+    // Show toast notification (stays for 5 seconds)
+    toast(newNotification.title, {
+      description: newNotification.message,
+      duration: 5000,
+      position: 'bottom-right',
+    });
+    
+    // Update notifications list
+    setNotifications(prev => [newNotification, ...prev.slice(0, 19)]);
+    setUnreadCount(prev => prev + 1);
+  }, [user.id, user.role]);
+
+  // Subscribe to realtime notifications
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 5000); // Poll every 5 seconds
-    return () => clearInterval(interval);
-  }, [fetchNotifications]);
+    
+    // Set up realtime subscription
+    let channel = null;
+    
+    const setupRealtime = async () => {
+      if (!supabaseRef.current) {
+        // Fallback to polling if Supabase client not ready
+        const interval = setInterval(fetchNotifications, 5000);
+        return () => clearInterval(interval);
+      }
+      
+      channel = supabaseRef.current
+        .channel('notifications-channel')
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'notifications',
+            filter: `user_id=eq.${user.id}`
+          },
+          handleNewNotification
+        )
+        .subscribe();
+    };
+    
+    // Small delay to ensure supabase client is initialized
+    const timeout = setTimeout(setupRealtime, 500);
+    
+    // Also poll as backup (every 10 seconds)
+    const pollInterval = setInterval(fetchNotifications, 10000);
+    
+    return () => {
+      clearTimeout(timeout);
+      clearInterval(pollInterval);
+      if (channel) {
+        supabaseRef.current?.removeChannel(channel);
+      }
+    };
+  }, [fetchNotifications, handleNewNotification, user.id]);
 
   const markAllRead = async () => {
     try {
       await api('notifications/read-all', { method: 'PATCH' });
       setUnreadCount(0);
-      previousCountRef.current = 0;
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     } catch (err) {
       console.error('Failed to mark all as read:', err);
@@ -799,6 +1036,10 @@ const NotificationBell = ({ user }) => {
     switch (type) {
       case 'campaign_approved': return <CheckCircle2 className="w-4 h-4 text-green-500" />;
       case 'campaign_rejected': return <XCircle className="w-4 h-4 text-red-500" />;
+      case 'user_registration': return <User className="w-4 h-4 text-blue-500" />;
+      case 'campaign_pending_approval': return <Clock className="w-4 h-4 text-yellow-500" />;
+      case 'registration_approved': return <CheckCircle2 className="w-4 h-4 text-green-500" />;
+      case 'registration_rejected': return <XCircle className="w-4 h-4 text-red-500" />;
       default: return <Bell className="w-4 h-4 text-yellow-500" />;
     }
   };
@@ -806,18 +1047,28 @@ const NotificationBell = ({ user }) => {
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className={`relative ${isShaking ? 'animate-bell-shake' : ''}`}>
+        <Button 
+          variant="ghost" 
+          size="icon" 
+          className={`relative ${isShaking ? 'animate-bell-shake' : ''}`}
+          data-testid="notification-bell"
+        >
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-[10px] font-bold flex items-center justify-center notification-dot">
+            <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-[10px] font-bold flex items-center justify-center text-white notification-badge-pulse">
               {unreadCount > 9 ? '9+' : unreadCount}
             </span>
           )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 bg-[#12121a] border-[rgba(255,255,255,0.06)]">
-        <div className="p-3 border-b border-[rgba(255,255,255,0.06)]">
+        <div className="p-3 border-b border-[rgba(255,255,255,0.06)] flex justify-between items-center">
           <h3 className="font-semibold">Notifications</h3>
+          {unreadCount > 0 && (
+            <span className="text-xs bg-red-500 text-white px-2 py-0.5 rounded-full">
+              {unreadCount} new
+            </span>
+          )}
         </div>
         <div className="max-h-[300px] overflow-y-auto">
           {notifications.length === 0 ? (
@@ -829,12 +1080,14 @@ const NotificationBell = ({ user }) => {
             notifications.slice(0, 10).map((notification) => (
               <div
                 key={notification.id}
-                className={`p-3 border-b border-[rgba(255,255,255,0.06)] cursor-pointer hover:bg-[#1a1a24] ${!notification.is_read ? 'bg-[#1a1a24]' : ''}`}
+                className={`p-3 border-b border-[rgba(255,255,255,0.06)] cursor-pointer hover:bg-[#1a1a24] transition-colors ${!notification.is_read ? 'bg-[#1a1a24] border-l-2 border-l-[#6366f1]' : ''}`}
               >
                 <div className="flex gap-3">
                   {getNotificationIcon(notification.type)}
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{notification.title}</p>
+                    <p className={`text-sm truncate ${!notification.is_read ? 'font-semibold' : 'font-medium'}`}>
+                      {notification.title}
+                    </p>
                     <p className="text-xs text-muted-foreground truncate">{notification.message}</p>
                     <p className="text-xs text-muted-foreground mt-1">{formatTimeAgo(notification.created_at)}</p>
                   </div>
