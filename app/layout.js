@@ -8,8 +8,13 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#0a0a0f] text-white antialiased">
+    <html lang="en">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+      </head>
+      <body className="min-h-screen bg-[#f8fafb] text-[#1a1a2e] antialiased">
         {children}
         <Toaster 
           position="bottom-right" 
@@ -17,9 +22,10 @@ export default function RootLayout({ children }) {
           duration={5000}
           toastOptions={{
             style: {
-              background: '#12121a',
-              border: '1px solid rgba(255,255,255,0.1)',
-              color: '#fff',
+              background: '#ffffff',
+              border: '1px solid #e2e8f0',
+              color: '#1a1a2e',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
             },
           }}
         />
