@@ -314,10 +314,7 @@ const LoginPage = ({ onLogin, sessionExpired, onShowRegister, onShowForgotPasswo
     <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
       <div className="login-card">
         <div className="text-center mb-8">
-          <div className="w-14 h-14 bg-[#22c55e] rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-green-500/20">
-            <DollarSign className="w-7 h-7 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900">EIPI Finance</h1>
+          <img src="/eipi-logo.png" alt="EiPi Media" className="h-16 w-auto mx-auto mb-4 object-contain" />
           <p className="text-slate-500 mt-1">Sign in to your account</p>
         </div>
         
@@ -448,10 +445,8 @@ const ForgotPasswordPage = ({ onShowLogin }) => {
     <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
       <div className="login-card">
         <div className="text-center mb-8">
-          <div className="w-14 h-14 bg-[#22c55e] rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-green-500/20">
-            <DollarSign className="w-7 h-7 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900">Forgot Password</h1>
+          <img src="/eipi-logo.png" alt="EiPi Media" className="h-16 w-auto mx-auto mb-4 object-contain" />
+          <h1 className="text-xl font-bold text-slate-900">Forgot Password</h1>
           <p className="text-slate-500 mt-1">Enter your email to receive a reset link</p>
         </div>
         
@@ -544,10 +539,8 @@ const ResetPasswordPage = ({ onShowLogin, accessToken }) => {
     <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
       <div className="login-card">
         <div className="text-center mb-8">
-          <div className="w-14 h-14 bg-[#22c55e] rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <DollarSign className="w-7 h-7 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900">Reset Password</h1>
+          <img src="/eipi-logo.png" alt="EiPi Media" className="h-16 w-auto mx-auto mb-4 object-contain" />
+          <h1 className="text-xl font-bold text-slate-900">Reset Password</h1>
           <p className="text-slate-500 mt-1">Enter your new password</p>
         </div>
         
@@ -653,11 +646,9 @@ const RegisterPage = ({ onShowLogin }) => {
     <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
       <div className="login-card">
         <div className="text-center mb-8">
-          <div className="w-14 h-14 bg-[#22c55e] rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <DollarSign className="w-7 h-7 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900">Create Account</h1>
-          <p className="text-slate-500 mt-1">Register for EIPI Finance</p>
+          <img src="/eipi-logo.png" alt="EiPi Media" className="h-16 w-auto mx-auto mb-4 object-contain" />
+          <h1 className="text-xl font-bold text-slate-900">Create Account</h1>
+          <p className="text-slate-500 mt-1">Register for EiPi Finance</p>
         </div>
         
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -929,10 +920,7 @@ const AppLayout = ({ children, user, currentPage, setCurrentPage, onLogout }) =>
         {/* Logo */}
         <div className="p-5 border-b border-slate-100">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-[#22c55e] rounded-xl flex items-center justify-center shadow-lg shadow-green-500/20">
-              <DollarSign className="w-5 h-5 text-white" />
-            </div>
-            <span className="font-bold text-lg text-slate-900">EIPI Finance</span>
+            <img src="/eipi-logo.png" alt="EiPi Media" className="h-10 w-auto object-contain" />
           </div>
         </div>
         
