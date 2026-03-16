@@ -612,7 +612,8 @@ const DashboardPage = ({ user, setCurrentPage, setSelectedCampaignId }) => {
 
 // Upload Page Component
 const UploadPage = ({ user, setCurrentPage }) => {
-  const [step, setStep] = useState('idle'); // idle, reading, parsing, preview, saving, done
+  // All state initialized to clean/empty values
+  const [step, setStep] = useState('idle');
   const [file, setFile] = useState(null);
   const [parsedData, setParsedData] = useState(null);
   const [warnings, setWarnings] = useState([]);
@@ -627,21 +628,8 @@ const UploadPage = ({ user, setCurrentPage }) => {
   const [deliverable, setDeliverable] = useState('');
   const [invoiceAmount, setInvoiceAmount] = useState(0);
 
-  // Reset all state when component mounts (navigating to page)
-  useEffect(() => {
-    setStep('idle');
-    setFile(null);
-    setParsedData(null);
-    setWarnings([]);
-    setError(null);
-    setDuplicateInfo(null);
-    setBrandName('');
-    setBdOwner('');
-    setDeliverable('');
-    setInvoiceAmount(0);
-  }, []);
-
   const handleFile = async (selectedFile) => {
+    // Clear any previous errors first
     setError(null);
     setDuplicateInfo(null);
     setParsedData(null);
@@ -779,7 +767,14 @@ const UploadPage = ({ user, setCurrentPage }) => {
               type="file"
               accept=".xlsx,.xls"
               className="hidden"
-              onChange={(e) => e.target.files[0] && handleFile(e.target.files[0])}
+              onChange={(e) => {
+                const selectedFile = e.target.files?.[0];
+                if (selectedFile) {
+                  handleFile(selectedFile);
+                }
+                // Reset the input so the same file can be selected again
+                e.target.value = '';
+              }}
             />
             <Button 
               variant="outline" 
