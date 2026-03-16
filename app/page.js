@@ -627,6 +627,20 @@ const UploadPage = ({ user, setCurrentPage }) => {
   const [deliverable, setDeliverable] = useState('');
   const [invoiceAmount, setInvoiceAmount] = useState(0);
 
+  // Reset all state when component mounts (navigating to page)
+  useEffect(() => {
+    setStep('idle');
+    setFile(null);
+    setParsedData(null);
+    setWarnings([]);
+    setError(null);
+    setDuplicateInfo(null);
+    setBrandName('');
+    setBdOwner('');
+    setDeliverable('');
+    setInvoiceAmount(0);
+  }, []);
+
   const handleFile = async (selectedFile) => {
     setError(null);
     setDuplicateInfo(null);
