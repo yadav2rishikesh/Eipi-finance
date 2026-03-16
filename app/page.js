@@ -123,7 +123,7 @@ const UserRoleBadge = ({ role }) => {
 };
 
 // Login Page Component
-const LoginPage = ({ onLogin, sessionExpired, onShowRegister }) => {
+const LoginPage = ({ onLogin, sessionExpired, onShowRegister, onShowForgotPassword }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -183,10 +183,21 @@ const LoginPage = ({ onLogin, sessionExpired, onShowRegister }) => {
                 onChange={(e) => setEmail(e.target.value)}
                 className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
                 required
+                data-testid="login-email-input"
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Password</Label>
+                <button 
+                  type="button"
+                  onClick={onShowForgotPassword}
+                  className="text-xs text-[#6366f1] hover:underline"
+                  data-testid="forgot-password-link"
+                >
+                  Forgot Password?
+                </button>
+              </div>
               <Input
                 id="password"
                 type="password"
@@ -195,6 +206,7 @@ const LoginPage = ({ onLogin, sessionExpired, onShowRegister }) => {
                 onChange={(e) => setPassword(e.target.value)}
                 className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
                 required
+                data-testid="login-password-input"
               />
             </div>
             
@@ -205,7 +217,7 @@ const LoginPage = ({ onLogin, sessionExpired, onShowRegister }) => {
               </Alert>
             )}
             
-            <Button type="submit" className="w-full bg-[#6366f1] hover:bg-[#5558e3]" disabled={loading}>
+            <Button type="submit" className="w-full bg-[#6366f1] hover:bg-[#5558e3]" disabled={loading} data-testid="login-submit-btn">
               {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
               Sign In
             </Button>
@@ -217,11 +229,257 @@ const LoginPage = ({ onLogin, sessionExpired, onShowRegister }) => {
               <button 
                 onClick={onShowRegister}
                 className="text-[#6366f1] hover:underline font-medium"
+                data-testid="register-link"
               >
                 Register here
               </button>
             </p>
           </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+// Forgot Password Page Component
+const ForgotPasswordPage = ({ onShowLogin }) => {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    
+    if (!email.trim()) {
+      setError('Email is required');
+      return;
+    }
+    
+    setLoading(true);
+    
+    try {
+      const response = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() })
+      });
+      
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to send reset email');
+      }
+      
+      setSuccess(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (success) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <Card className="w-full max-w-md bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardContent className="py-12 text-center">
+            <CheckCircle2 className="w-16 h-16 mx-auto mb-4 text-green-500" />
+            <h2 className="text-xl font-semibold mb-2">Check Your Email</h2>
+            <p className="text-muted-foreground mb-6">
+              We've sent a password reset link to <strong>{email}</strong>. Please check your inbox and click the link to reset your password.
+            </p>
+            <Button onClick={onShowLogin} className="bg-[#6366f1] hover:bg-[#5558e3]" data-testid="back-to-login-btn">
+              Back to Login
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <Card className="w-full max-w-md bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+        <CardHeader className="text-center">
+          <div className="flex justify-center mb-4">
+            <div className="w-12 h-12 bg-[#6366f1] rounded-xl flex items-center justify-center">
+              <Building2 className="w-6 h-6 text-white" />
+            </div>
+          </div>
+          <CardTitle className="text-2xl">Forgot Password</CardTitle>
+          <CardDescription>Enter your email to receive a reset link</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="forgot-email">Email</Label>
+              <Input
+                id="forgot-email"
+                type="email"
+                placeholder="you@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
+                data-testid="forgot-email-input"
+              />
+            </div>
+            
+            {error && (
+              <Alert className="bg-red-500/10 border-red-500/30">
+                <AlertCircle className="h-4 w-4 text-red-500" />
+                <AlertDescription className="text-red-500">{error}</AlertDescription>
+              </Alert>
+            )}
+            
+            <Button type="submit" className="w-full bg-[#6366f1] hover:bg-[#5558e3]" disabled={loading} data-testid="send-reset-btn">
+              {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+              Send Reset Link
+            </Button>
+          </form>
+          
+          <div className="mt-6 text-center">
+            <button 
+              onClick={onShowLogin}
+              className="text-sm text-[#6366f1] hover:underline font-medium"
+              data-testid="back-to-login-link"
+            >
+              Back to Login
+            </button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+// Reset Password Page Component (for when user clicks reset link in email)
+const ResetPasswordPage = ({ onShowLogin, accessToken }) => {
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters');
+      return;
+    }
+    
+    if (password !== confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+    
+    setLoading(true);
+    
+    try {
+      const response = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_token: accessToken, password })
+      });
+      
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to reset password');
+      }
+      
+      setSuccess(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (success) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <Card className="w-full max-w-md bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardContent className="py-12 text-center">
+            <CheckCircle2 className="w-16 h-16 mx-auto mb-4 text-green-500" />
+            <h2 className="text-xl font-semibold mb-2">Password Reset Successful</h2>
+            <p className="text-muted-foreground mb-6">
+              Your password has been updated. You can now log in with your new password.
+            </p>
+            <Button onClick={onShowLogin} className="bg-[#6366f1] hover:bg-[#5558e3]" data-testid="login-after-reset-btn">
+              Go to Login
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <Card className="w-full max-w-md bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+        <CardHeader className="text-center">
+          <div className="flex justify-center mb-4">
+            <div className="w-12 h-12 bg-[#6366f1] rounded-xl flex items-center justify-center">
+              <Building2 className="w-6 h-6 text-white" />
+            </div>
+          </div>
+          <CardTitle className="text-2xl">Reset Password</CardTitle>
+          <CardDescription>Enter your new password</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="new-password">New Password</Label>
+              <div className="relative">
+                <Input
+                  id="new-password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Minimum 8 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)] pr-10"
+                  data-testid="new-password-input"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            
+            <div className="space-y-2">
+              <Label htmlFor="confirm-new-password">Confirm Password</Label>
+              <Input
+                id="confirm-new-password"
+                type="password"
+                placeholder="Re-enter password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
+                data-testid="confirm-new-password-input"
+              />
+            </div>
+            
+            {error && (
+              <Alert className="bg-red-500/10 border-red-500/30">
+                <AlertCircle className="h-4 w-4 text-red-500" />
+                <AlertDescription className="text-red-500">{error}</AlertDescription>
+              </Alert>
+            )}
+            
+            <Button type="submit" className="w-full bg-[#6366f1] hover:bg-[#5558e3]" disabled={loading} data-testid="reset-password-btn">
+              {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+              Reset Password
+            </Button>
+          </form>
         </CardContent>
       </Card>
     </div>
@@ -2261,14 +2519,29 @@ export default function App() {
   const [sessionExpired, setSessionExpired] = useState(false);
   const [uploadKey, setUploadKey] = useState(0);
   const [showRegister, setShowRegister] = useState(false);
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [resetPasswordToken, setResetPasswordToken] = useState(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const hash = window.location.hash;
     const page = params.get('page');
     const reason = params.get('reason');
     
     if (reason === 'session_expired') {
       setSessionExpired(true);
+    }
+    
+    // Check for reset password token in URL (from Supabase email link)
+    // Supabase redirects with hash like #access_token=xxx&type=recovery
+    if (hash && hash.includes('access_token') && hash.includes('type=recovery')) {
+      const hashParams = new URLSearchParams(hash.substring(1));
+      const accessToken = hashParams.get('access_token');
+      if (accessToken) {
+        setResetPasswordToken(accessToken);
+        setLoading(false);
+        return;
+      }
     }
     
     if (page === 'login') {
@@ -2278,6 +2551,12 @@ export default function App() {
     
     if (page === 'register') {
       setShowRegister(true);
+      setLoading(false);
+      return;
+    }
+    
+    if (page === 'forgot-password') {
+      setShowForgotPassword(true);
       setLoading(false);
       return;
     }
@@ -2312,6 +2591,8 @@ export default function App() {
     setUser(userData);
     setSessionExpired(false);
     setShowRegister(false);
+    setShowForgotPassword(false);
+    setResetPasswordToken(null);
     window.history.replaceState({}, '', '/');
   };
 
@@ -2322,6 +2603,13 @@ export default function App() {
     setCurrentPage('dashboard');
   };
 
+  const handleShowLogin = () => {
+    setShowRegister(false);
+    setShowForgotPassword(false);
+    setResetPasswordToken(null);
+    window.history.replaceState({}, '', '/');
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0a0a0f]">
@@ -2330,11 +2618,26 @@ export default function App() {
     );
   }
 
+  // Show reset password page if token is present
+  if (resetPasswordToken) {
+    return <ResetPasswordPage onShowLogin={handleShowLogin} accessToken={resetPasswordToken} />;
+  }
+
   if (!user) {
-    if (showRegister) {
-      return <RegisterPage onShowLogin={() => setShowRegister(false)} />;
+    if (showForgotPassword) {
+      return <ForgotPasswordPage onShowLogin={handleShowLogin} />;
     }
-    return <LoginPage onLogin={handleLogin} sessionExpired={sessionExpired} onShowRegister={() => setShowRegister(true)} />;
+    if (showRegister) {
+      return <RegisterPage onShowLogin={handleShowLogin} />;
+    }
+    return (
+      <LoginPage 
+        onLogin={handleLogin} 
+        sessionExpired={sessionExpired} 
+        onShowRegister={() => setShowRegister(true)}
+        onShowForgotPassword={() => setShowForgotPassword(true)}
+      />
+    );
   }
 
   const handleSetCurrentPage = (page) => {
