@@ -612,50 +612,36 @@ const DashboardPage = ({ user, setCurrentPage, setSelectedCampaignId }) => {
 
 // Upload Page Component
 const UploadPage = ({ user, setCurrentPage }) => {
-  // All state initialized to clean/empty values
-  const [step, setStep] = useState('idle');
-  const [file, setFile] = useState(null);
+  const [step, setStep] = useState('idle'); // idle, reading, parsing, done, error
   const [parsedData, setParsedData] = useState(null);
+  const [costHeads, setCostHeads] = useState([]);
   const [warnings, setWarnings] = useState([]);
-  const [error, setError] = useState(null);
+  const [errorMessage, setErrorMessage] = useState('');
   const [duplicateInfo, setDuplicateInfo] = useState(null);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef(null);
-  
-  // Editable fields
-  const [brandName, setBrandName] = useState('');
-  const [bdOwner, setBdOwner] = useState('');
-  const [deliverable, setDeliverable] = useState('');
-  const [invoiceAmount, setInvoiceAmount] = useState(0);
 
   const handleFile = async (selectedFile) => {
-    // Clear any previous errors first
-    setError(null);
-    setDuplicateInfo(null);
-    setParsedData(null);
-    setWarnings([]);
-    
     // Validate file type
     const fileName = selectedFile.name.toLowerCase();
     if (!fileName.endsWith('.xlsx') && !fileName.endsWith('.xls')) {
-      setError('Invalid file type. Only .xlsx or .xls files are allowed. PDF and other formats are not supported.');
+      setErrorMessage('Invalid file type. Only .xlsx or .xls files are allowed.');
+      setStep('error');
       return;
     }
     
     // Validate file size
     if (selectedFile.size > 10 * 1024 * 1024) {
-      setError('File size exceeds 10MB limit.');
+      setErrorMessage('File size exceeds 10MB limit.');
+      setStep('error');
       return;
     }
     
-    setFile(selectedFile);
     setStep('reading');
     
-    // Simulate reading delay
     await new Promise(r => setTimeout(r, 500));
     setStep('parsing');
     
-    // Upload and parse
     try {
       const formData = new FormData();
       formData.append('file', selectedFile);
@@ -672,27 +658,26 @@ const UploadPage = ({ user, setCurrentPage }) => {
       
       if (response.status === 409) {
         setDuplicateInfo(data);
-        setStep('idle');
+        setStep('error');
         return;
       }
       
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to parse file');
+        setErrorMessage(data.error || 'Failed to parse file');
+        setStep('error');
+        return;
       }
       
       // Success - campaign created
       setParsedData(data.campaign);
+      setCostHeads(data.cost_heads || []);
       setWarnings(data.parse_warnings || []);
-      setBrandName(data.campaign.brand_name);
-      setBdOwner(data.campaign.bd_owner);
-      setDeliverable(data.campaign.deliverable || '');
-      setInvoiceAmount(data.campaign.invoice_amount);
       setStep('done');
       toast.success('Campaign submitted for CEO approval');
       
     } catch (err) {
-      setError(err.message);
-      setStep('idle');
+      setErrorMessage(err.message || 'Failed to upload file');
+      setStep('error');
     }
   };
 
@@ -716,42 +701,22 @@ const UploadPage = ({ user, setCurrentPage }) => {
 
   const resetUpload = () => {
     setStep('idle');
-    setFile(null);
     setParsedData(null);
+    setCostHeads([]);
     setWarnings([]);
-    setError(null);
+    setErrorMessage('');
     setDuplicateInfo(null);
   };
 
-  return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Upload Commercial Sheet</h1>
-        <p className="text-muted-foreground">Upload an Excel file to create a new campaign for approval</p>
-      </div>
-      
-      {/* Duplicate Warning */}
-      {duplicateInfo && (
-        <Alert className="bg-yellow-500/10 border-yellow-500/30">
-          <AlertTriangle className="h-4 w-4 text-yellow-500" />
-          <AlertDescription className="text-yellow-500">
-            <p className="font-medium">This exact file was already uploaded on {formatDate(duplicateInfo.existing_campaign?.created_at)}.</p>
-            <p>It created campaign "{duplicateInfo.existing_campaign?.brand_name}".</p>
-            <p className="mt-2">Did you mean to upload a different file?</p>
-          </AlertDescription>
-        </Alert>
-      )}
-      
-      {/* Error */}
-      {error && (
-        <Alert className="bg-red-500/10 border-red-500/30">
-          <AlertCircle className="h-4 w-4 text-red-500" />
-          <AlertDescription className="text-red-500">{error}</AlertDescription>
-        </Alert>
-      )}
-      
-      {/* Upload Zone */}
-      {step === 'idle' && (
+  // IDLE STATE - Just the drop zone, nothing else
+  if (step === 'idle') {
+    return (
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold">Upload Commercial Sheet</h1>
+          <p className="text-muted-foreground">Upload an Excel file to create a new campaign for approval</p>
+        </div>
+        
         <Card 
           className={`bg-[#12121a] border-[rgba(255,255,255,0.06)] upload-zone ${dragging ? 'dragging' : ''}`}
           onDrop={handleDrop}
@@ -772,7 +737,6 @@ const UploadPage = ({ user, setCurrentPage }) => {
                 if (selectedFile) {
                   handleFile(selectedFile);
                 }
-                // Reset the input so the same file can be selected again
                 e.target.value = '';
               }}
             />
@@ -785,106 +749,177 @@ const UploadPage = ({ user, setCurrentPage }) => {
             </Button>
           </CardContent>
         </Card>
-      )}
-      
-      {/* Reading/Parsing State */}
-      {(step === 'reading' || step === 'parsing' || step === 'saving') && (
+      </div>
+    );
+  }
+
+  // LOADING STATE
+  if (step === 'reading' || step === 'parsing') {
+    return (
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold">Upload Commercial Sheet</h1>
+          <p className="text-muted-foreground">Upload an Excel file to create a new campaign for approval</p>
+        </div>
+        
         <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
           <CardContent className="py-16 text-center">
             <Loader2 className="w-12 h-12 mx-auto mb-4 text-[#6366f1] animate-spin" />
             <p className="text-lg font-medium">
-              {step === 'reading' && 'Reading file...'}
-              {step === 'parsing' && 'Extracting campaign data...'}
-              {step === 'saving' && 'Saving campaign...'}
+              {step === 'reading' ? 'Reading file...' : 'Extracting campaign data...'}
             </p>
           </CardContent>
         </Card>
-      )}
-      
-      {/* Success State */}
-      {step === 'done' && parsedData && (
-        <div className="space-y-6">
-          <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
-            <CardContent className="py-8 text-center">
-              <CheckCircle2 className="w-16 h-16 mx-auto mb-4 text-green-500" />
-              <h3 className="text-xl font-semibold text-green-500">✅ Submitted for CEO approval</h3>
-              <p className="text-muted-foreground mt-2">The campaign has been created and is pending approval</p>
-            </CardContent>
-          </Card>
-          
-          {/* Warnings */}
-          {warnings.length > 0 && (
-            <Alert className="bg-yellow-500/10 border-yellow-500/30">
-              <AlertTriangle className="h-4 w-4 text-yellow-500" />
-              <AlertDescription>
-                <p className="font-medium text-yellow-500 mb-2">Parse Warnings:</p>
-                <ul className="text-sm text-yellow-500/80 space-y-1">
-                  {warnings.map((w, i) => <li key={i}>• {w}</li>)}
-                </ul>
-              </AlertDescription>
-            </Alert>
-          )}
-          
-          {/* Campaign Preview */}
-          <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
-            <CardHeader>
-              <CardTitle>Campaign Details</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label className="text-muted-foreground">Brand Name</Label>
-                  <p className="font-medium">{parsedData.brand_name}</p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">BD Owner</Label>
-                  <p className="font-medium">{parsedData.bd_owner}</p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">Deliverable</Label>
-                  <p className="font-medium">{parsedData.deliverable || '-'}</p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">Status</Label>
-                  <StatusBadge status={parsedData.approval_status} />
-                </div>
-              </div>
-              
-              <div className="border-t border-[rgba(255,255,255,0.06)] pt-4 mt-4">
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="text-center p-4 rounded-lg bg-[#1a1a24]">
-                    <p className="text-sm text-muted-foreground">Invoice Amount</p>
-                    <p className="text-xl font-bold">{formatINR(parsedData.invoice_amount)}</p>
-                  </div>
-                  <div className="text-center p-4 rounded-lg bg-[#1a1a24]">
-                    <p className="text-sm text-muted-foreground">GST (18%)</p>
-                    <p className="text-xl font-bold text-green-500">+{formatINR(parsedData.gst_amount)}</p>
-                  </div>
-                  <div className="text-center p-4 rounded-lg bg-[#1a1a24]">
-                    <p className="text-sm text-muted-foreground">TDS (10%)</p>
-                    <p className="text-xl font-bold text-red-500">-{formatINR(parsedData.tds_amount)}</p>
-                  </div>
-                </div>
-                <div className="text-center mt-4 p-4 rounded-lg bg-[#6366f1]/10 border border-[#6366f1]/30">
-                  <p className="text-sm text-muted-foreground">Total Receivable</p>
-                  <p className="text-2xl font-bold text-[#6366f1]">{formatINR(parsedData.total_receivable)}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          
-          <div className="flex gap-4">
-            <Button variant="outline" className="flex-1 border-[rgba(255,255,255,0.1)]" onClick={resetUpload}>
-              Upload Another
-            </Button>
-            <Button className="flex-1 bg-[#6366f1] hover:bg-[#5558e3]" onClick={() => setCurrentPage('campaigns')}>
-              View All Campaigns
-            </Button>
-          </div>
+      </div>
+    );
+  }
+
+  // ERROR STATE
+  if (step === 'error') {
+    return (
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold">Upload Commercial Sheet</h1>
+          <p className="text-muted-foreground">Upload an Excel file to create a new campaign for approval</p>
         </div>
-      )}
-    </div>
-  );
+        
+        {duplicateInfo ? (
+          <Alert className="bg-yellow-500/10 border-yellow-500/30">
+            <AlertTriangle className="h-4 w-4 text-yellow-500" />
+            <AlertDescription className="text-yellow-500">
+              <p className="font-medium">This exact file was already uploaded on {formatDate(duplicateInfo.existing_campaign?.created_at)}.</p>
+              <p>It created campaign "{duplicateInfo.existing_campaign?.brand_name}".</p>
+              <p className="mt-2">Did you mean to upload a different file?</p>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <Alert className="bg-red-500/10 border-red-500/30">
+            <AlertCircle className="h-4 w-4 text-red-500" />
+            <AlertDescription className="text-red-500">{errorMessage}</AlertDescription>
+          </Alert>
+        )}
+        
+        <Button variant="outline" className="border-[rgba(255,255,255,0.1)]" onClick={resetUpload}>
+          Try Again
+        </Button>
+      </div>
+    );
+  }
+
+  // SUCCESS STATE - Show parsed data preview
+  if (step === 'done' && parsedData) {
+    return (
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold">Upload Commercial Sheet</h1>
+          <p className="text-muted-foreground">Upload an Excel file to create a new campaign for approval</p>
+        </div>
+        
+        <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardContent className="py-8 text-center">
+            <CheckCircle2 className="w-16 h-16 mx-auto mb-4 text-green-500" />
+            <h3 className="text-xl font-semibold text-green-500">✅ Submitted for CEO approval</h3>
+            <p className="text-muted-foreground mt-2">The campaign has been created and is pending approval</p>
+          </CardContent>
+        </Card>
+        
+        {warnings.length > 0 && (
+          <Alert className="bg-yellow-500/10 border-yellow-500/30">
+            <AlertTriangle className="h-4 w-4 text-yellow-500" />
+            <AlertDescription>
+              <p className="font-medium text-yellow-500 mb-2">Parse Warnings:</p>
+              <ul className="text-sm text-yellow-500/80 space-y-1">
+                {warnings.map((w, i) => <li key={i}>• {w}</li>)}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+        
+        <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardHeader>
+            <CardTitle>Parsed Campaign Details</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-muted-foreground">Brand Name</Label>
+                <p className="font-medium">{parsedData.brand_name}</p>
+              </div>
+              <div>
+                <Label className="text-muted-foreground">BD Owner</Label>
+                <p className="font-medium">{parsedData.bd_owner}</p>
+              </div>
+              <div>
+                <Label className="text-muted-foreground">Deliverable</Label>
+                <p className="font-medium">{parsedData.deliverable || '-'}</p>
+              </div>
+              <div>
+                <Label className="text-muted-foreground">Status</Label>
+                <StatusBadge status={parsedData.approval_status} />
+              </div>
+            </div>
+            
+            <div className="border-t border-[rgba(255,255,255,0.06)] pt-4 mt-4">
+              <div className="grid grid-cols-3 gap-4">
+                <div className="text-center p-4 rounded-lg bg-[#1a1a24]">
+                  <p className="text-sm text-muted-foreground">Invoice Amount</p>
+                  <p className="text-xl font-bold">{formatINR(parsedData.invoice_amount)}</p>
+                </div>
+                <div className="text-center p-4 rounded-lg bg-[#1a1a24]">
+                  <p className="text-sm text-muted-foreground">GST (18%)</p>
+                  <p className="text-xl font-bold text-green-500">+{formatINR(parsedData.gst_amount)}</p>
+                </div>
+                <div className="text-center p-4 rounded-lg bg-[#1a1a24]">
+                  <p className="text-sm text-muted-foreground">TDS (10%)</p>
+                  <p className="text-xl font-bold text-red-500">-{formatINR(parsedData.tds_amount)}</p>
+                </div>
+              </div>
+              <div className="text-center mt-4 p-4 rounded-lg bg-[#6366f1]/10 border border-[#6366f1]/30">
+                <p className="text-sm text-muted-foreground">Total Receivable</p>
+                <p className="text-2xl font-bold text-[#6366f1]">{formatINR(parsedData.total_receivable)}</p>
+              </div>
+            </div>
+            
+            {costHeads.length > 0 && (
+              <div className="border-t border-[rgba(255,255,255,0.06)] pt-4 mt-4">
+                <h4 className="font-medium mb-3">Cost Heads</h4>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-[rgba(255,255,255,0.06)]">
+                      <TableHead>Name</TableHead>
+                      <TableHead>Category</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {costHeads.map((head, idx) => (
+                      <TableRow key={idx} className="border-[rgba(255,255,255,0.06)]">
+                        <TableCell>{head.name}</TableCell>
+                        <TableCell className="capitalize">{head.category?.replace('_', ' ')}</TableCell>
+                        <TableCell className="text-right">{formatINR(head.budgeted_amount)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+        
+        <div className="flex gap-4">
+          <Button variant="outline" className="flex-1 border-[rgba(255,255,255,0.1)]" onClick={resetUpload}>
+            Upload Another
+          </Button>
+          <Button className="flex-1 bg-[#6366f1] hover:bg-[#5558e3]" onClick={() => setCurrentPage('campaigns')}>
+            View All Campaigns
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // Fallback
+  return null;
 };
 
 // Campaigns List Page Component
