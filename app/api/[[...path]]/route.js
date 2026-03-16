@@ -493,16 +493,67 @@ export async function POST(request, { params }) {
     
     // POST /api/auth/seed
     if (path === 'auth/seed') {
-      // Check if admin users exist
-      const { data: { users } } = await supabase.auth.admin.listUsers();
-      const adminExists = users?.some(u => u.email === 'yadav2rishikesh@gmail.com');
-      const ceoExists = users?.some(u => u.email === 'eipimediaai@gmail.com');
+      const seedUsers = [
+        { email: 'eipimediaai@gmail.com', password: 'Eipi@2025', role: 'ceo', name: 'CEO' },
+        { email: 'yadav2rishikesh@gmail.com', password: 'Eipi@2025', role: 'admin', name: 'Developer' }
+      ];
       
-      if (adminExists && ceoExists) {
-        return NextResponse.json({ message: 'Admin accounts already exist' }, { headers: corsHeaders() });
+      const results = [];
+      
+      for (const seedUser of seedUsers) {
+        // Check if user already exists in auth
+        const { data: { users } } = await supabase.auth.admin.listUsers();
+        const existingUser = users?.find(u => u.email === seedUser.email);
+        
+        if (existingUser) {
+          // Check if profile exists
+          const { data: profile } = await supabase
+            .from('user_profiles')
+            .select('id')
+            .eq('id', existingUser.id)
+            .single();
+          
+          if (!profile) {
+            // Create missing profile
+            await supabase.from('user_profiles').insert({
+              id: existingUser.id,
+              name: seedUser.name,
+              role: seedUser.role,
+              status: 'approved',
+              approved_at: new Date().toISOString()
+            });
+            results.push({ email: seedUser.email, action: 'profile_created' });
+          } else {
+            results.push({ email: seedUser.email, action: 'already_exists' });
+          }
+        } else {
+          // Create new user in auth
+          const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+            email: seedUser.email,
+            password: seedUser.password,
+            email_confirm: true,
+            user_metadata: { name: seedUser.name, role: seedUser.role }
+          });
+          
+          if (authError) {
+            results.push({ email: seedUser.email, action: 'error', error: authError.message });
+            continue;
+          }
+          
+          // Create profile
+          await supabase.from('user_profiles').insert({
+            id: authData.user.id,
+            name: seedUser.name,
+            role: seedUser.role,
+            status: 'approved',
+            approved_at: new Date().toISOString()
+          });
+          
+          results.push({ email: seedUser.email, action: 'created' });
+        }
       }
       
-      return NextResponse.json({ message: 'Admin accounts configured' }, { headers: corsHeaders() });
+      return NextResponse.json({ message: 'Seed complete', results }, { headers: corsHeaders() });
     }
     
     // POST /api/admin/users
