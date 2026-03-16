@@ -206,14 +206,14 @@ export async function POST(request, { params }) {
       }
       
       const result = await loginUser(email, password);
-      if (!result) {
-        return NextResponse.json({ error: 'Invalid email or password' }, { status: 401, headers: corsHeaders() });
+      if (result.error) {
+        return NextResponse.json({ error: result.error }, { status: 401, headers: corsHeaders() });
       }
       
       return NextResponse.json(result, { headers: corsHeaders() });
     }
     
-    // POST /api/auth/register - Create user (for setup)
+    // POST /api/auth/register - Self-registration (pending approval)
     if (path === 'auth/register') {
       const body = await request.json();
       const { email, password, name, role } = body;
@@ -222,40 +222,91 @@ export async function POST(request, { params }) {
         return NextResponse.json({ error: 'All fields are required' }, { status: 400, headers: corsHeaders() });
       }
       
-      if (!Object.values(ROLES).includes(role)) {
-        return NextResponse.json({ error: 'Invalid role' }, { status: 400, headers: corsHeaders() });
+      // Validate email format
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(email)) {
+        return NextResponse.json({ error: 'Invalid email format' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      // Validate password length
+      if (password.length < 8) {
+        return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      // Only allow certain roles for self-registration (NO CEO/Admin)
+      const allowedRoles = ['sales_manager', 'finance', 'bd_team', 'sales_team'];
+      if (!allowedRoles.includes(role)) {
+        return NextResponse.json({ error: 'Invalid role selected' }, { status: 400, headers: corsHeaders() });
       }
       
       try {
-        const user = await createUser(email, password, name, role);
-        return NextResponse.json({ user }, { headers: corsHeaders() });
+        const { registerUser } = await import('@/lib/auth');
+        const user = await registerUser(email, password, name, role);
+        
+        // Create notification for Admin and CEO about new registration
+        await createNotificationsForRoles(
+          ['ceo', 'admin'],
+          'user_registration',
+          'New User Registration',
+          `${name} (${email}) has registered as ${role.replace('_', ' ')}. Please review and approve.`,
+          null,
+          null
+        );
+        
+        return NextResponse.json({ 
+          message: 'Registration successful! Your account is pending approval. You will be notified once approved.',
+          user 
+        }, { headers: corsHeaders() });
       } catch (error) {
+        if (error.message === 'User already exists') {
+          return NextResponse.json({ error: 'An account with this email already exists' }, { status: 400, headers: corsHeaders() });
+        }
         return NextResponse.json({ error: error.message }, { status: 400, headers: corsHeaders() });
       }
     }
     
-    // POST /api/auth/seed - Seed initial users
+    // POST /api/auth/seed - Seed initial admin accounts only
     if (path === 'auth/seed') {
       const users = await getCollection('users');
-      const existingCount = await users.countDocuments({});
       
-      if (existingCount > 0) {
-        return NextResponse.json({ message: 'Users already exist', count: existingCount }, { headers: corsHeaders() });
+      // Check if admin accounts already exist
+      const adminExists = await users.findOne({ email: 'yadav2rishikesh@gmail.com' });
+      const ceoExists = await users.findOne({ email: 'eipimediaai@gmail.com' });
+      
+      if (adminExists && ceoExists) {
+        return NextResponse.json({ message: 'Admin accounts already exist' }, { headers: corsHeaders() });
       }
       
-      const seedUsers = [
-        { email: 'ceo@eipi.com', password: 'password123', name: 'Rahul Sharma', role: 'ceo' },
-        { email: 'admin@eipi.com', password: 'password123', name: 'Priya Admin', role: 'admin' },
-        { email: 'bd@eipi.com', password: 'password123', name: 'Amit BD', role: 'bd_team' },
-        { email: 'sales@eipi.com', password: 'password123', name: 'Neha Sales', role: 'sales_team' },
-        { email: 'manager@eipi.com', password: 'password123', name: 'Vikram Manager', role: 'sales_manager' }
-      ];
+      const seedUsers = [];
+      
+      // Developer admin account
+      if (!adminExists) {
+        seedUsers.push({ 
+          email: 'yadav2rishikesh@gmail.com', 
+          password: 'Eipi@2025', 
+          name: 'Rishikesh Yadav', 
+          role: 'admin' 
+        });
+      }
+      
+      // CEO account
+      if (!ceoExists) {
+        seedUsers.push({ 
+          email: 'eipimediaai@gmail.com', 
+          password: 'Eipi@2025', 
+          name: 'EIPI Media CEO', 
+          role: 'ceo' 
+        });
+      }
       
       for (const userData of seedUsers) {
-        await createUser(userData.email, userData.password, userData.name, userData.role);
+        await createUser(userData.email, userData.password, userData.name, userData.role, 'approved');
       }
       
-      return NextResponse.json({ message: 'Seeded 5 users', users: seedUsers.map(u => ({ email: u.email, role: u.role })) }, { headers: corsHeaders() });
+      return NextResponse.json({ 
+        message: `Seeded ${seedUsers.length} admin account(s)`, 
+        users: seedUsers.map(u => ({ email: u.email, role: u.role })) 
+      }, { headers: corsHeaders() });
     }
     
     // POST /api/admin/users - Create new user (admin/ceo only)
@@ -296,7 +347,7 @@ export async function POST(request, { params }) {
       }
       
       try {
-        const newUser = await createUser(email.trim(), password, name.trim(), role);
+        const newUser = await createUser(email.trim(), password, name.trim(), role, 'approved');
         return NextResponse.json({ user: newUser, message: 'User created successfully' }, { headers: corsHeaders() });
       } catch (error) {
         if (error.message === 'User already exists') {
@@ -304,6 +355,94 @@ export async function POST(request, { params }) {
         }
         throw error;
       }
+    }
+    
+    // POST /api/admin/users/[id]/approve - Approve user registration
+    if (path.match(/^admin\/users\/[^/]+\/approve$/)) {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      if (!['ceo', 'admin'].includes(user.role)) {
+        return NextResponse.json({ error: 'Access denied. Only CEO and Admin can approve users.' }, { status: 403, headers: corsHeaders() });
+      }
+      
+      const id = path.split('/')[2];
+      const users = await getCollection('users');
+      const targetUser = await users.findOne({ id });
+      
+      if (!targetUser) {
+        return NextResponse.json({ error: 'User not found' }, { status: 404, headers: corsHeaders() });
+      }
+      
+      if (targetUser.status !== 'pending_approval') {
+        return NextResponse.json({ error: 'User is not pending approval' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      await users.updateOne(
+        { id },
+        { 
+          $set: { 
+            status: 'approved',
+            approved_at: new Date(),
+            approved_by: user.id
+          } 
+        }
+      );
+      
+      // Create notification for the approved user
+      await createNotification(
+        targetUser.id,
+        'registration_approved',
+        'Registration Approved ✅',
+        'Your registration has been approved. You can now log in to EIPI Finance.',
+        null,
+        null
+      );
+      
+      return NextResponse.json({ success: true, message: 'User approved successfully' }, { headers: corsHeaders() });
+    }
+    
+    // POST /api/admin/users/[id]/reject - Reject user registration
+    if (path.match(/^admin\/users\/[^/]+\/reject$/)) {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      if (!['ceo', 'admin'].includes(user.role)) {
+        return NextResponse.json({ error: 'Access denied. Only CEO and Admin can reject users.' }, { status: 403, headers: corsHeaders() });
+      }
+      
+      const id = path.split('/')[2];
+      const body = await request.json();
+      const reason = body.reason?.trim() || 'No reason provided';
+      
+      const users = await getCollection('users');
+      const targetUser = await users.findOne({ id });
+      
+      if (!targetUser) {
+        return NextResponse.json({ error: 'User not found' }, { status: 404, headers: corsHeaders() });
+      }
+      
+      if (targetUser.status !== 'pending_approval') {
+        return NextResponse.json({ error: 'User is not pending approval' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      await users.updateOne(
+        { id },
+        { 
+          $set: { 
+            status: 'rejected',
+            rejected_at: new Date(),
+            rejected_by: user.id,
+            rejection_reason: reason
+          } 
+        }
+      );
+      
+      return NextResponse.json({ success: true, message: 'User rejected' }, { headers: corsHeaders() });
     }
     
     // POST /api/upload - Upload Excel file

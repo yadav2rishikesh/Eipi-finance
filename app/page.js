@@ -123,7 +123,7 @@ const UserRoleBadge = ({ role }) => {
 };
 
 // Login Page Component
-const LoginPage = ({ onLogin, sessionExpired }) => {
+const LoginPage = ({ onLogin, sessionExpired, onShowRegister }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -211,13 +211,228 @@ const LoginPage = ({ onLogin, sessionExpired }) => {
             </Button>
           </form>
           
-          <div className="mt-6 p-4 rounded-lg bg-[#1a1a24] border border-[rgba(255,255,255,0.06)]">
-            <p className="text-xs text-muted-foreground mb-2">Demo accounts (password: password123)</p>
-            <div className="space-y-1 text-xs">
-              <p><span className="text-purple-400">CEO:</span> ceo@eipi.com</p>
-              <p><span className="text-blue-400">Admin:</span> admin@eipi.com</p>
-              <p><span className="text-orange-400">BD:</span> bd@eipi.com</p>
+          <div className="mt-6 text-center">
+            <p className="text-sm text-muted-foreground">
+              Don't have an account?{' '}
+              <button 
+                onClick={onShowRegister}
+                className="text-[#6366f1] hover:underline font-medium"
+              >
+                Register here
+              </button>
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+// Registration Page Component
+const RegisterPage = ({ onShowLogin }) => {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [role, setRole] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const roleOptions = [
+    { value: 'sales_manager', label: 'Sales Manager' },
+    { value: 'finance', label: 'Finance' },
+    { value: 'bd_team', label: 'BD Team' },
+    { value: 'sales_team', label: 'Sales Team' }
+  ];
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    
+    // Validation
+    if (!name.trim()) {
+      setError('Full name is required');
+      return;
+    }
+    
+    if (!email.trim()) {
+      setError('Email is required');
+      return;
+    }
+    
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      setError('Invalid email format');
+      return;
+    }
+    
+    if (!role) {
+      setError('Please select a role');
+      return;
+    }
+    
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters');
+      return;
+    }
+    
+    if (password !== confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+    
+    setLoading(true);
+    
+    try {
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), password, role })
+      });
+      
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || 'Registration failed');
+      }
+      
+      setSuccess(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (success) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <Card className="w-full max-w-md bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardContent className="py-12 text-center">
+            <CheckCircle2 className="w-16 h-16 mx-auto mb-4 text-green-500" />
+            <h2 className="text-xl font-semibold mb-2">Registration Successful!</h2>
+            <p className="text-muted-foreground mb-6">
+              Your account is pending approval. You will be notified once an administrator approves your registration.
+            </p>
+            <Button onClick={onShowLogin} className="bg-[#6366f1] hover:bg-[#5558e3]">
+              Back to Login
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <Card className="w-full max-w-md bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+        <CardHeader className="text-center">
+          <div className="flex justify-center mb-4">
+            <div className="w-12 h-12 bg-[#6366f1] rounded-xl flex items-center justify-center">
+              <Building2 className="w-6 h-6 text-white" />
             </div>
+          </div>
+          <CardTitle className="text-2xl">Create Account</CardTitle>
+          <CardDescription>Register for EIPI Finance</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="reg-name">Full Name</Label>
+              <Input
+                id="reg-name"
+                type="text"
+                placeholder="John Doe"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
+              />
+            </div>
+            
+            <div className="space-y-2">
+              <Label htmlFor="reg-email">Email</Label>
+              <Input
+                id="reg-email"
+                type="email"
+                placeholder="you@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
+              />
+            </div>
+            
+            <div className="space-y-2">
+              <Label>Role</Label>
+              <Select value={role} onValueChange={setRole}>
+                <SelectTrigger className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]">
+                  <SelectValue placeholder="Select your role" />
+                </SelectTrigger>
+                <SelectContent className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+                  {roleOptions.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            
+            <div className="space-y-2">
+              <Label htmlFor="reg-password">Password</Label>
+              <div className="relative">
+                <Input
+                  id="reg-password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Minimum 8 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)] pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            
+            <div className="space-y-2">
+              <Label htmlFor="reg-confirm">Confirm Password</Label>
+              <Input
+                id="reg-confirm"
+                type="password"
+                placeholder="Re-enter password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
+              />
+            </div>
+            
+            {error && (
+              <Alert className="bg-red-500/10 border-red-500/30">
+                <AlertCircle className="h-4 w-4 text-red-500" />
+                <AlertDescription className="text-red-500">{error}</AlertDescription>
+              </Alert>
+            )}
+            
+            <Button type="submit" className="w-full bg-[#6366f1] hover:bg-[#5558e3]" disabled={loading}>
+              {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+              Register
+            </Button>
+          </form>
+          
+          <div className="mt-6 text-center">
+            <p className="text-sm text-muted-foreground">
+              Already have an account?{' '}
+              <button 
+                onClick={onShowLogin}
+                className="text-[#6366f1] hover:underline font-medium"
+              >
+                Sign in
+              </button>
+            </p>
           </div>
         </CardContent>
       </Card>
@@ -1559,6 +1774,8 @@ const UsersPage = ({ user }) => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [userToDelete, setUserToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [approvingId, setApprovingId] = useState(null);
+  const [rejectingId, setRejectingId] = useState(null);
   
   // Form state
   const [name, setName] = useState('');
@@ -1586,6 +1803,11 @@ const UsersPage = ({ user }) => {
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
+
+  // Separate users by status
+  const pendingUsers = users.filter(u => u.status === 'pending_approval');
+  const approvedUsers = users.filter(u => u.status === 'approved' || !u.status);
+  const rejectedUsers = users.filter(u => u.status === 'rejected');
 
   const validateForm = () => {
     const newErrors = {};
@@ -1639,7 +1861,6 @@ const UsersPage = ({ user }) => {
       
       toast.success('User created successfully');
       
-      // Clear form
       setName('');
       setEmail('');
       setRole('');
@@ -1647,12 +1868,40 @@ const UsersPage = ({ user }) => {
       setConfirmPassword('');
       setErrors({});
       
-      // Refresh users list
       fetchUsers();
     } catch (err) {
       toast.error(err.message);
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleApproveUser = async (userId) => {
+    setApprovingId(userId);
+    try {
+      await api(`admin/users/${userId}/approve`, { method: 'POST' });
+      toast.success('User approved successfully');
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const handleRejectUser = async (userId) => {
+    setRejectingId(userId);
+    try {
+      await api(`admin/users/${userId}/reject`, { 
+        method: 'POST',
+        body: { reason: 'Registration not approved by administrator' }
+      });
+      toast.success('User rejected');
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setRejectingId(null);
     }
   };
 
@@ -1687,23 +1936,82 @@ const UsersPage = ({ user }) => {
     { value: 'finance', label: 'Finance' }
   ];
 
+  // User status badge
+  const UserStatusBadge = ({ status }) => {
+    const config = {
+      pending_approval: { label: 'Pending', className: 'badge-pending' },
+      approved: { label: 'Approved', className: 'badge-approved' },
+      rejected: { label: 'Rejected', className: 'badge-rejected' }
+    };
+    const { label, className } = config[status] || config.approved;
+    return <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${className}`}>{label}</span>;
+  };
+
   return (
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold">User Management</h1>
-        <p className="text-muted-foreground">Create and manage user accounts</p>
+        <p className="text-muted-foreground">Approve registrations and manage user accounts</p>
       </div>
+      
+      {/* Pending Registrations Section */}
+      {pendingUsers.length > 0 && (
+        <Card className="bg-yellow-500/10 border-yellow-500/30">
+          <CardHeader>
+            <CardTitle className="text-lg text-yellow-500 flex items-center gap-2">
+              <Clock className="w-5 h-5" />
+              Pending Registrations ({pendingUsers.length})
+            </CardTitle>
+            <CardDescription>Review and approve or reject new user registrations</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {pendingUsers.map((u) => (
+                <div key={u.id} className="flex items-center justify-between p-4 rounded-lg bg-[#0a0a0f] border border-[rgba(255,255,255,0.06)]">
+                  <div className="flex-1">
+                    <p className="font-medium">{u.name}</p>
+                    <p className="text-sm text-muted-foreground">{u.email}</p>
+                    <div className="flex items-center gap-2 mt-1">
+                      <UserRoleBadge role={u.role} />
+                      <span className="text-xs text-muted-foreground">• Registered {formatTimeAgo(u.created_at)}</span>
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      className="bg-green-600 hover:bg-green-700"
+                      onClick={() => handleApproveUser(u.id)}
+                      disabled={approvingId === u.id}
+                    >
+                      {approvingId === u.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4 mr-1" />}
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => handleRejectUser(u.id)}
+                      disabled={rejectingId === u.id}
+                    >
+                      {rejectingId === u.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4 mr-1" />}
+                      Reject
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
       
       {/* Create User Form */}
       <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
         <CardHeader>
           <CardTitle className="text-lg">Create New User</CardTitle>
-          <CardDescription>Add a new user to the system</CardDescription>
+          <CardDescription>Add a new user directly (auto-approved)</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleCreateUser} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Full Name */}
               <div className="space-y-2">
                 <Label htmlFor="name">Full Name</Label>
                 <Input
@@ -1720,7 +2028,6 @@ const UsersPage = ({ user }) => {
                 {errors.name && <p className="text-xs text-red-500">{errors.name}</p>}
               </div>
               
-              {/* Email */}
               <div className="space-y-2">
                 <Label htmlFor="user-email">Email</Label>
                 <Input
@@ -1737,7 +2044,6 @@ const UsersPage = ({ user }) => {
                 {errors.email && <p className="text-xs text-red-500">{errors.email}</p>}
               </div>
               
-              {/* Role */}
               <div className="space-y-2">
                 <Label>Role</Label>
                 <Select value={role} onValueChange={(value) => {
@@ -1756,7 +2062,6 @@ const UsersPage = ({ user }) => {
                 {errors.role && <p className="text-xs text-red-500">{errors.role}</p>}
               </div>
               
-              {/* Password */}
               <div className="space-y-2">
                 <Label htmlFor="user-password">Password</Label>
                 <div className="relative">
@@ -1782,7 +2087,6 @@ const UsersPage = ({ user }) => {
                 {errors.password && <p className="text-xs text-red-500">{errors.password}</p>}
               </div>
               
-              {/* Confirm Password */}
               <div className="space-y-2 md:col-span-2 md:w-1/2">
                 <Label htmlFor="confirm-password">Confirm Password</Label>
                 <div className="relative">
@@ -1819,18 +2123,18 @@ const UsersPage = ({ user }) => {
         </CardContent>
       </Card>
       
-      {/* Users List */}
+      {/* Approved Users List */}
       <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
         <CardHeader>
-          <CardTitle className="text-lg">Users List</CardTitle>
-          <CardDescription>{users.length} total users</CardDescription>
+          <CardTitle className="text-lg">Active Users</CardTitle>
+          <CardDescription>{approvedUsers.length} approved users</CardDescription>
         </CardHeader>
         <CardContent>
           {loading ? (
             <div className="flex items-center justify-center py-8">
               <Loader2 className="w-8 h-8 animate-spin text-[#6366f1]" />
             </div>
-          ) : users.length === 0 ? (
+          ) : approvedUsers.length === 0 ? (
             <div className="py-12 text-center">
               <Users className="w-12 h-12 mx-auto mb-3 opacity-30" />
               <p className="font-medium">No users yet</p>
@@ -1848,7 +2152,7 @@ const UsersPage = ({ user }) => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {users.map((u) => (
+                {approvedUsers.map((u) => (
                   <TableRow key={u.id} className="border-[rgba(255,255,255,0.06)]">
                     <TableCell className="font-medium">{u.name}</TableCell>
                     <TableCell className="text-muted-foreground">{u.email}</TableCell>
@@ -1875,6 +2179,49 @@ const UsersPage = ({ user }) => {
           )}
         </CardContent>
       </Card>
+      
+      {/* Rejected Users (if any) */}
+      {rejectedUsers.length > 0 && (
+        <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardHeader>
+            <CardTitle className="text-lg text-red-400">Rejected Registrations</CardTitle>
+            <CardDescription>{rejectedUsers.length} rejected users</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow className="border-[rgba(255,255,255,0.06)] hover:bg-transparent">
+                  <TableHead>Name</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Rejected Date</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rejectedUsers.map((u) => (
+                  <TableRow key={u.id} className="border-[rgba(255,255,255,0.06)]">
+                    <TableCell className="font-medium">{u.name}</TableCell>
+                    <TableCell className="text-muted-foreground">{u.email}</TableCell>
+                    <TableCell><UserRoleBadge role={u.role} /></TableCell>
+                    <TableCell className="text-muted-foreground">{formatDate(u.rejected_at)}</TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                        onClick={() => openDeleteModal(u)}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
       
       {/* Delete Confirmation Modal */}
       <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
@@ -1912,10 +2259,10 @@ export default function App() {
   const [selectedCampaignId, setSelectedCampaignId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
-  const [uploadKey, setUploadKey] = useState(0); // Key to force UploadPage remount
+  const [uploadKey, setUploadKey] = useState(0);
+  const [showRegister, setShowRegister] = useState(false);
 
   useEffect(() => {
-    // Check URL params for page routing
     const params = new URLSearchParams(window.location.search);
     const page = params.get('page');
     const reason = params.get('reason');
@@ -1929,7 +2276,12 @@ export default function App() {
       return;
     }
     
-    // Check for existing session
+    if (page === 'register') {
+      setShowRegister(true);
+      setLoading(false);
+      return;
+    }
+    
     const token = localStorage.getItem('token');
     const storedUser = localStorage.getItem('user');
     
@@ -1946,7 +2298,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // Seed users on first load
     const seedUsers = async () => {
       try {
         await fetch('/api/auth/seed', { method: 'POST' });
@@ -1960,7 +2311,7 @@ export default function App() {
   const handleLogin = (userData) => {
     setUser(userData);
     setSessionExpired(false);
-    // Clear URL params
+    setShowRegister(false);
     window.history.replaceState({}, '', '/');
   };
 
@@ -1980,10 +2331,12 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginPage onLogin={handleLogin} sessionExpired={sessionExpired} />;
+    if (showRegister) {
+      return <RegisterPage onShowLogin={() => setShowRegister(false)} />;
+    }
+    return <LoginPage onLogin={handleLogin} sessionExpired={sessionExpired} onShowRegister={() => setShowRegister(true)} />;
   }
 
-  // Custom setCurrentPage that resets upload key when navigating to upload
   const handleSetCurrentPage = (page) => {
     if (page === 'upload') {
       setUploadKey(prev => prev + 1);
