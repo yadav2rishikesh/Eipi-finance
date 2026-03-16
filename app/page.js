@@ -1,0 +1,1475 @@
+'use client';
+
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Bell, Upload, LayoutDashboard, FileText, LogOut, ChevronDown, Check, X, Copy, AlertCircle, FileSpreadsheet, Clock, User, Building2, IndianRupee, Loader2, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Label } from '@/components/ui/label';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { toast } from 'sonner';
+
+// API helper
+const api = async (url, options = {}) => {
+  const token = localStorage.getItem('token');
+  const headers = {
+    ...options.headers,
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  if (options.body && !(options.body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(options.body);
+  }
+  
+  const response = await fetch(`/api/${url}`, { ...options, headers });
+  const data = await response.json();
+  
+  if (response.status === 401) {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    window.location.href = '/?page=login&reason=session_expired';
+    throw new Error('Session expired');
+  }
+  
+  if (!response.ok) {
+    throw new Error(data.error || 'Request failed');
+  }
+  
+  return data;
+};
+
+// Format Indian Rupee
+const formatINR = (amount) => {
+  if (amount === null || amount === undefined) return '₹0';
+  return '₹' + Number(amount).toLocaleString('en-IN', {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 0
+  });
+};
+
+// Format time ago
+const formatTimeAgo = (date) => {
+  if (!date) return '';
+  const now = new Date();
+  const diff = now - new Date(date);
+  const seconds = Math.floor(diff / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  
+  if (days > 0) return `${days}d ago`;
+  if (hours > 0) return `${hours}h ago`;
+  if (minutes > 0) return `${minutes}m ago`;
+  return 'Just now';
+};
+
+// Format date
+const formatDate = (date) => {
+  if (!date) return '-';
+  return new Date(date).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+};
+
+// Status Badge Component
+const StatusBadge = ({ status }) => {
+  const config = {
+    pending_approval: { label: 'Pending', className: 'badge-pending' },
+    approved: { label: 'Approved', className: 'badge-approved' },
+    rejected: { label: 'Rejected', className: 'badge-rejected' }
+  };
+  const { label, className } = config[status] || config.pending_approval;
+  return <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${className}`}>{label}</span>;
+};
+
+// Role Badge Component
+const RoleBadge = ({ role }) => {
+  const config = {
+    ceo: { label: 'CEO', color: 'bg-purple-500/20 text-purple-400' },
+    admin: { label: 'Admin', color: 'bg-blue-500/20 text-blue-400' },
+    sales_manager: { label: 'Sales Manager', color: 'bg-green-500/20 text-green-400' },
+    sales_team: { label: 'Sales', color: 'bg-cyan-500/20 text-cyan-400' },
+    bd_team: { label: 'BD', color: 'bg-orange-500/20 text-orange-400' }
+  };
+  const { label, color } = config[role] || { label: role, color: 'bg-gray-500/20 text-gray-400' };
+  return <span className={`px-2 py-0.5 rounded text-xs font-medium ${color}`}>{label}</span>;
+};
+
+// Login Page Component
+const LoginPage = ({ onLogin, sessionExpired }) => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    
+    try {
+      const data = await api('auth/login', {
+        method: 'POST',
+        body: { email, password }
+      });
+      
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('user', JSON.stringify(data.user));
+      onLogin(data.user);
+    } catch (err) {
+      setError(err.message === 'Invalid email or password' ? err.message : 'Invalid email or password');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <Card className="w-full max-w-md bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+        <CardHeader className="text-center">
+          <div className="flex justify-center mb-4">
+            <div className="w-12 h-12 bg-[#6366f1] rounded-xl flex items-center justify-center">
+              <Building2 className="w-6 h-6 text-white" />
+            </div>
+          </div>
+          <CardTitle className="text-2xl">EIPI Finance</CardTitle>
+          <CardDescription>Sign in to your account</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {sessionExpired && (
+            <Alert className="mb-4 bg-yellow-500/10 border-yellow-500/30">
+              <AlertTriangle className="h-4 w-4 text-yellow-500" />
+              <AlertDescription className="text-yellow-500">
+                Your session expired. Please log in again.
+              </AlertDescription>
+            </Alert>
+          )}
+          
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="email"
+                placeholder="you@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                type="password"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
+                required
+              />
+            </div>
+            
+            {error && (
+              <Alert className="bg-red-500/10 border-red-500/30">
+                <AlertCircle className="h-4 w-4 text-red-500" />
+                <AlertDescription className="text-red-500">{error}</AlertDescription>
+              </Alert>
+            )}
+            
+            <Button type="submit" className="w-full bg-[#6366f1] hover:bg-[#5558e3]" disabled={loading}>
+              {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+              Sign In
+            </Button>
+          </form>
+          
+          <div className="mt-6 p-4 rounded-lg bg-[#1a1a24] border border-[rgba(255,255,255,0.06)]">
+            <p className="text-xs text-muted-foreground mb-2">Demo accounts (password: password123)</p>
+            <div className="space-y-1 text-xs">
+              <p><span className="text-purple-400">CEO:</span> ceo@eipi.com</p>
+              <p><span className="text-blue-400">Admin:</span> admin@eipi.com</p>
+              <p><span className="text-orange-400">BD:</span> bd@eipi.com</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+};
+
+// Notification Bell Component
+const NotificationBell = ({ user }) => {
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [open, setOpen] = useState(false);
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const data = await api('notifications');
+      setNotifications(data.notifications || []);
+      setUnreadCount(data.unreadCount || 0);
+    } catch (err) {
+      console.error('Failed to fetch notifications:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 10000);
+    return () => clearInterval(interval);
+  }, [fetchNotifications]);
+
+  const markAllRead = async () => {
+    try {
+      await api('notifications/read-all', { method: 'PATCH' });
+      setUnreadCount(0);
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+    } catch (err) {
+      console.error('Failed to mark all as read:', err);
+    }
+  };
+
+  const getNotificationIcon = (type) => {
+    switch (type) {
+      case 'campaign_approved': return <CheckCircle2 className="w-4 h-4 text-green-500" />;
+      case 'campaign_rejected': return <XCircle className="w-4 h-4 text-red-500" />;
+      default: return <Bell className="w-4 h-4 text-yellow-500" />;
+    }
+  };
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="relative">
+          <Bell className="w-5 h-5" />
+          {unreadCount > 0 && (
+            <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-[10px] font-bold flex items-center justify-center notification-dot">
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
+          )}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-80 bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+        <div className="p-3 border-b border-[rgba(255,255,255,0.06)]">
+          <h3 className="font-semibold">Notifications</h3>
+        </div>
+        <div className="max-h-[300px] overflow-y-auto">
+          {notifications.length === 0 ? (
+            <div className="p-4 text-center text-muted-foreground">
+              <Bell className="w-8 h-8 mx-auto mb-2 opacity-50" />
+              <p className="text-sm">No notifications yet</p>
+            </div>
+          ) : (
+            notifications.slice(0, 10).map((notification) => (
+              <div
+                key={notification.id}
+                className={`p-3 border-b border-[rgba(255,255,255,0.06)] cursor-pointer hover:bg-[#1a1a24] ${!notification.is_read ? 'bg-[#1a1a24]' : ''}`}
+              >
+                <div className="flex gap-3">
+                  {getNotificationIcon(notification.type)}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate">{notification.title}</p>
+                    <p className="text-xs text-muted-foreground truncate">{notification.message}</p>
+                    <p className="text-xs text-muted-foreground mt-1">{formatTimeAgo(notification.created_at)}</p>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+        {notifications.length > 0 && unreadCount > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <div className="p-2">
+              <Button variant="ghost" size="sm" className="w-full" onClick={markAllRead}>
+                Mark all as read
+              </Button>
+            </div>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+// Sidebar Layout Component
+const AppLayout = ({ user, currentPage, setCurrentPage, onLogout, children }) => {
+  const navItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'upload', label: 'Upload', icon: Upload },
+    { id: 'campaigns', label: 'Campaigns', icon: FileText },
+  ];
+
+  return (
+    <div className="min-h-screen flex">
+      {/* Sidebar */}
+      <aside className="w-64 bg-[#12121a] border-r border-[rgba(255,255,255,0.06)] flex flex-col">
+        <div className="p-4 border-b border-[rgba(255,255,255,0.06)]">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-[#6366f1] rounded-xl flex items-center justify-center">
+              <Building2 className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <h1 className="font-bold text-lg">EIPI Finance</h1>
+              <p className="text-xs text-muted-foreground">Agency Portal</p>
+            </div>
+          </div>
+        </div>
+        
+        <nav className="flex-1 p-4">
+          <ul className="space-y-2">
+            {navItems.map((item) => (
+              <li key={item.id}>
+                <button
+                  onClick={() => setCurrentPage(item.id)}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
+                    currentPage === item.id || currentPage.startsWith(item.id)
+                      ? 'bg-[#6366f1] text-white'
+                      : 'text-muted-foreground hover:bg-[#1a1a24] hover:text-white'
+                  }`}
+                >
+                  <item.icon className="w-5 h-5" />
+                  {item.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        
+        <div className="p-4 border-t border-[rgba(255,255,255,0.06)]">
+          <div className="text-xs text-muted-foreground mb-2">Finance & Expenses</div>
+          <div className="p-3 rounded-lg bg-[#1a1a24] text-center">
+            <p className="text-xs text-muted-foreground">Coming in next step</p>
+          </div>
+        </div>
+      </aside>
+      
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col">
+        {/* Header */}
+        <header className="h-16 bg-[#12121a] border-b border-[rgba(255,255,255,0.06)] flex items-center justify-between px-6">
+          <div></div>
+          <div className="flex items-center gap-4">
+            <NotificationBell user={user} />
+            
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button className="flex items-center gap-3 hover:opacity-80">
+                  <Avatar className="w-8 h-8 bg-[#6366f1]">
+                    <AvatarFallback className="bg-[#6366f1] text-white text-sm">
+                      {user.name?.charAt(0)?.toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="text-left">
+                    <p className="text-sm font-medium">{user.name}</p>
+                    <RoleBadge role={user.role} />
+                  </div>
+                  <ChevronDown className="w-4 h-4 text-muted-foreground" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+                <DropdownMenuItem onClick={onLogout} className="text-red-400 focus:text-red-400">
+                  <LogOut className="w-4 h-4 mr-2" />
+                  Sign Out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </header>
+        
+        {/* Page Content */}
+        <main className="flex-1 p-6 overflow-auto">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+};
+
+// Dashboard Page Component
+const DashboardPage = ({ user, setCurrentPage, setSelectedCampaignId }) => {
+  const [pendingCampaigns, setPendingCampaigns] = useState([]);
+  const [recentCampaigns, setRecentCampaigns] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const [pendingData, campaignsData, notifData] = await Promise.all([
+          api('campaigns/pending'),
+          api('campaigns?limit=10'),
+          api('notifications')
+        ]);
+        setPendingCampaigns(pendingData.campaigns || []);
+        setRecentCampaigns(campaignsData.campaigns || []);
+        setNotifications(notifData.notifications?.slice(0, 5) || []);
+      } catch (err) {
+        console.error('Failed to fetch dashboard data:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
+
+  const canApprove = ['ceo', 'admin'].includes(user.role);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="w-8 h-8 animate-spin text-[#6366f1]" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        <p className="text-muted-foreground">Welcome back, {user.name}</p>
+      </div>
+      
+      {/* Pending Approvals (CEO/Admin only) */}
+      {canApprove && (
+        <div className="space-y-4">
+          <h2 className="text-lg font-semibold flex items-center gap-2">
+            <Clock className="w-5 h-5 text-yellow-500" />
+            Pending Approvals
+          </h2>
+          
+          {pendingCampaigns.length === 0 ? (
+            <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+              <CardContent className="py-8 text-center">
+                <CheckCircle2 className="w-12 h-12 mx-auto mb-3 text-green-500 opacity-50" />
+                <p className="text-lg font-medium text-green-500">✅ No pending approvals</p>
+                <p className="text-sm text-muted-foreground mt-1">All campaigns have been reviewed</p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {pendingCampaigns.map((campaign) => (
+                <Card key={campaign.id} className="bg-[#12121a] border-[rgba(255,255,255,0.06)] card-hover">
+                  <CardContent className="p-4">
+                    <div className="flex justify-between items-start mb-3">
+                      <div>
+                        <h3 className="font-semibold">{campaign.brand_name}</h3>
+                        <p className="text-sm text-muted-foreground">BD: {campaign.bd_owner}</p>
+                      </div>
+                      <StatusBadge status={campaign.approval_status} />
+                    </div>
+                    <div className="space-y-2 mb-4">
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">Invoice</span>
+                        <span className="font-medium">{formatINR(campaign.invoice_amount)}</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">Uploaded</span>
+                        <span>{formatTimeAgo(campaign.created_at)}</span>
+                      </div>
+                    </div>
+                    <Button 
+                      className="w-full bg-[#6366f1] hover:bg-[#5558e3]"
+                      onClick={() => {
+                        setSelectedCampaignId(campaign.id);
+                        setCurrentPage('campaign-detail');
+                      }}
+                    >
+                      View & Approve
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      
+      {/* Recent Campaigns */}
+      <div className="space-y-4">
+        <h2 className="text-lg font-semibold">Recent Campaigns</h2>
+        
+        {recentCampaigns.length === 0 ? (
+          <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <CardContent className="py-8 text-center">
+              <FileText className="w-12 h-12 mx-auto mb-3 opacity-30" />
+              <p className="font-medium">No campaigns yet</p>
+              <p className="text-sm text-muted-foreground mt-1">Upload the first Commercial Approval sheet to get started</p>
+              <Button className="mt-4 bg-[#6366f1] hover:bg-[#5558e3]" onClick={() => setCurrentPage('upload')}>
+                <Upload className="w-4 h-4 mr-2" />
+                Upload Sheet
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-[rgba(255,255,255,0.06)] hover:bg-transparent">
+                  <TableHead>Code</TableHead>
+                  <TableHead>Brand</TableHead>
+                  <TableHead>BD Owner</TableHead>
+                  <TableHead>Invoice</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Created</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {recentCampaigns.map((campaign) => (
+                  <TableRow 
+                    key={campaign.id} 
+                    className="border-[rgba(255,255,255,0.06)] cursor-pointer hover:bg-[#1a1a24]"
+                    onClick={() => {
+                      setSelectedCampaignId(campaign.id);
+                      setCurrentPage('campaign-detail');
+                    }}
+                  >
+                    <TableCell className="font-mono text-sm">{campaign.campaign_code || '-'}</TableCell>
+                    <TableCell className="font-medium">{campaign.brand_name}</TableCell>
+                    <TableCell>{campaign.bd_owner}</TableCell>
+                    <TableCell>{formatINR(campaign.invoice_amount)}</TableCell>
+                    <TableCell><StatusBadge status={campaign.approval_status} /></TableCell>
+                    <TableCell className="text-muted-foreground">{formatDate(campaign.created_at)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        )}
+      </div>
+      
+      {/* Recent Notifications */}
+      <div className="space-y-4">
+        <h2 className="text-lg font-semibold">Recent Notifications</h2>
+        
+        {notifications.length === 0 ? (
+          <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <CardContent className="py-8 text-center">
+              <Bell className="w-12 h-12 mx-auto mb-3 opacity-30" />
+              <p className="text-muted-foreground">No notifications yet</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <CardContent className="p-0">
+              {notifications.map((notification, idx) => (
+                <div
+                  key={notification.id}
+                  className={`p-4 flex items-start gap-3 ${idx !== notifications.length - 1 ? 'border-b border-[rgba(255,255,255,0.06)]' : ''}`}
+                >
+                  {notification.type === 'campaign_approved' && <CheckCircle2 className="w-5 h-5 text-green-500 mt-0.5" />}
+                  {notification.type === 'campaign_rejected' && <XCircle className="w-5 h-5 text-red-500 mt-0.5" />}
+                  {notification.type === 'campaign_pending_approval' && <Bell className="w-5 h-5 text-yellow-500 mt-0.5" />}
+                  <div className="flex-1">
+                    <p className="font-medium">{notification.title}</p>
+                    <p className="text-sm text-muted-foreground">{notification.message}</p>
+                    <p className="text-xs text-muted-foreground mt-1">{formatTimeAgo(notification.created_at)}</p>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Upload Page Component
+const UploadPage = ({ user, setCurrentPage }) => {
+  const [step, setStep] = useState('idle'); // idle, reading, parsing, preview, saving, done
+  const [file, setFile] = useState(null);
+  const [parsedData, setParsedData] = useState(null);
+  const [warnings, setWarnings] = useState([]);
+  const [error, setError] = useState(null);
+  const [duplicateInfo, setDuplicateInfo] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef(null);
+  
+  // Editable fields
+  const [brandName, setBrandName] = useState('');
+  const [bdOwner, setBdOwner] = useState('');
+  const [deliverable, setDeliverable] = useState('');
+  const [invoiceAmount, setInvoiceAmount] = useState(0);
+
+  const handleFile = async (selectedFile) => {
+    setError(null);
+    setDuplicateInfo(null);
+    setParsedData(null);
+    setWarnings([]);
+    
+    // Validate file type
+    const fileName = selectedFile.name.toLowerCase();
+    if (!fileName.endsWith('.xlsx') && !fileName.endsWith('.xls')) {
+      setError('Invalid file type. Only .xlsx or .xls files are allowed. PDF and other formats are not supported.');
+      return;
+    }
+    
+    // Validate file size
+    if (selectedFile.size > 10 * 1024 * 1024) {
+      setError('File size exceeds 10MB limit.');
+      return;
+    }
+    
+    setFile(selectedFile);
+    setStep('reading');
+    
+    // Simulate reading delay
+    await new Promise(r => setTimeout(r, 500));
+    setStep('parsing');
+    
+    // Upload and parse
+    try {
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      
+      const response = await fetch('/api/upload', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        },
+        body: formData
+      });
+      
+      const data = await response.json();
+      
+      if (response.status === 409) {
+        setDuplicateInfo(data);
+        setStep('idle');
+        return;
+      }
+      
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to parse file');
+      }
+      
+      // Success - campaign created
+      setParsedData(data.campaign);
+      setWarnings(data.parse_warnings || []);
+      setBrandName(data.campaign.brand_name);
+      setBdOwner(data.campaign.bd_owner);
+      setDeliverable(data.campaign.deliverable || '');
+      setInvoiceAmount(data.campaign.invoice_amount);
+      setStep('done');
+      toast.success('Campaign submitted for CEO approval');
+      
+    } catch (err) {
+      setError(err.message);
+      setStep('idle');
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    const droppedFile = e.dataTransfer.files[0];
+    if (droppedFile) {
+      handleFile(droppedFile);
+    }
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    setDragging(true);
+  };
+
+  const handleDragLeave = () => {
+    setDragging(false);
+  };
+
+  const resetUpload = () => {
+    setStep('idle');
+    setFile(null);
+    setParsedData(null);
+    setWarnings([]);
+    setError(null);
+    setDuplicateInfo(null);
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Upload Commercial Sheet</h1>
+        <p className="text-muted-foreground">Upload an Excel file to create a new campaign for approval</p>
+      </div>
+      
+      {/* Duplicate Warning */}
+      {duplicateInfo && (
+        <Alert className="bg-yellow-500/10 border-yellow-500/30">
+          <AlertTriangle className="h-4 w-4 text-yellow-500" />
+          <AlertDescription className="text-yellow-500">
+            <p className="font-medium">This exact file was already uploaded on {formatDate(duplicateInfo.existing_campaign?.created_at)}.</p>
+            <p>It created campaign "{duplicateInfo.existing_campaign?.brand_name}".</p>
+            <p className="mt-2">Did you mean to upload a different file?</p>
+          </AlertDescription>
+        </Alert>
+      )}
+      
+      {/* Error */}
+      {error && (
+        <Alert className="bg-red-500/10 border-red-500/30">
+          <AlertCircle className="h-4 w-4 text-red-500" />
+          <AlertDescription className="text-red-500">{error}</AlertDescription>
+        </Alert>
+      )}
+      
+      {/* Upload Zone */}
+      {step === 'idle' && (
+        <Card 
+          className={`bg-[#12121a] border-[rgba(255,255,255,0.06)] upload-zone ${dragging ? 'dragging' : ''}`}
+          onDrop={handleDrop}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+        >
+          <CardContent className="py-16 text-center">
+            <FileSpreadsheet className="w-16 h-16 mx-auto mb-4 text-muted-foreground" />
+            <h3 className="text-lg font-medium mb-2">Drop your Commercial Approval Excel file here</h3>
+            <p className="text-sm text-muted-foreground mb-4">Only .xlsx or .xls files up to 10MB</p>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xls"
+              className="hidden"
+              onChange={(e) => e.target.files[0] && handleFile(e.target.files[0])}
+            />
+            <Button 
+              variant="outline" 
+              className="border-[rgba(255,255,255,0.1)]"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Select File
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+      
+      {/* Reading/Parsing State */}
+      {(step === 'reading' || step === 'parsing' || step === 'saving') && (
+        <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardContent className="py-16 text-center">
+            <Loader2 className="w-12 h-12 mx-auto mb-4 text-[#6366f1] animate-spin" />
+            <p className="text-lg font-medium">
+              {step === 'reading' && 'Reading file...'}
+              {step === 'parsing' && 'Extracting campaign data...'}
+              {step === 'saving' && 'Saving campaign...'}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+      
+      {/* Success State */}
+      {step === 'done' && parsedData && (
+        <div className="space-y-6">
+          <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <CardContent className="py-8 text-center">
+              <CheckCircle2 className="w-16 h-16 mx-auto mb-4 text-green-500" />
+              <h3 className="text-xl font-semibold text-green-500">✅ Submitted for CEO approval</h3>
+              <p className="text-muted-foreground mt-2">The campaign has been created and is pending approval</p>
+            </CardContent>
+          </Card>
+          
+          {/* Warnings */}
+          {warnings.length > 0 && (
+            <Alert className="bg-yellow-500/10 border-yellow-500/30">
+              <AlertTriangle className="h-4 w-4 text-yellow-500" />
+              <AlertDescription>
+                <p className="font-medium text-yellow-500 mb-2">Parse Warnings:</p>
+                <ul className="text-sm text-yellow-500/80 space-y-1">
+                  {warnings.map((w, i) => <li key={i}>• {w}</li>)}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          )}
+          
+          {/* Campaign Preview */}
+          <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <CardHeader>
+              <CardTitle>Campaign Details</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label className="text-muted-foreground">Brand Name</Label>
+                  <p className="font-medium">{parsedData.brand_name}</p>
+                </div>
+                <div>
+                  <Label className="text-muted-foreground">BD Owner</Label>
+                  <p className="font-medium">{parsedData.bd_owner}</p>
+                </div>
+                <div>
+                  <Label className="text-muted-foreground">Deliverable</Label>
+                  <p className="font-medium">{parsedData.deliverable || '-'}</p>
+                </div>
+                <div>
+                  <Label className="text-muted-foreground">Status</Label>
+                  <StatusBadge status={parsedData.approval_status} />
+                </div>
+              </div>
+              
+              <div className="border-t border-[rgba(255,255,255,0.06)] pt-4 mt-4">
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="text-center p-4 rounded-lg bg-[#1a1a24]">
+                    <p className="text-sm text-muted-foreground">Invoice Amount</p>
+                    <p className="text-xl font-bold">{formatINR(parsedData.invoice_amount)}</p>
+                  </div>
+                  <div className="text-center p-4 rounded-lg bg-[#1a1a24]">
+                    <p className="text-sm text-muted-foreground">GST (18%)</p>
+                    <p className="text-xl font-bold text-green-500">+{formatINR(parsedData.gst_amount)}</p>
+                  </div>
+                  <div className="text-center p-4 rounded-lg bg-[#1a1a24]">
+                    <p className="text-sm text-muted-foreground">TDS (10%)</p>
+                    <p className="text-xl font-bold text-red-500">-{formatINR(parsedData.tds_amount)}</p>
+                  </div>
+                </div>
+                <div className="text-center mt-4 p-4 rounded-lg bg-[#6366f1]/10 border border-[#6366f1]/30">
+                  <p className="text-sm text-muted-foreground">Total Receivable</p>
+                  <p className="text-2xl font-bold text-[#6366f1]">{formatINR(parsedData.total_receivable)}</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          
+          <div className="flex gap-4">
+            <Button variant="outline" className="flex-1 border-[rgba(255,255,255,0.1)]" onClick={resetUpload}>
+              Upload Another
+            </Button>
+            <Button className="flex-1 bg-[#6366f1] hover:bg-[#5558e3]" onClick={() => setCurrentPage('campaigns')}>
+              View All Campaigns
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Campaigns List Page Component
+const CampaignsPage = ({ user, setCurrentPage, setSelectedCampaignId }) => {
+  const [campaigns, setCampaigns] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [bdOwnerFilter, setBdOwnerFilter] = useState('all');
+  const [bdOwners, setBdOwners] = useState([]);
+  const limit = 25;
+
+  const fetchCampaigns = useCallback(async () => {
+    setLoading(true);
+    try {
+      let url = `campaigns?page=${page}&limit=${limit}`;
+      if (statusFilter !== 'all') {
+        url += `&approval_status=${statusFilter}`;
+      }
+      if (bdOwnerFilter !== 'all') {
+        url += `&bd_owner=${encodeURIComponent(bdOwnerFilter)}`;
+      }
+      
+      const data = await api(url);
+      setCampaigns(data.campaigns || []);
+      setTotal(data.total || 0);
+    } catch (err) {
+      console.error('Failed to fetch campaigns:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [page, statusFilter, bdOwnerFilter]);
+
+  useEffect(() => {
+    fetchCampaigns();
+  }, [fetchCampaigns]);
+
+  useEffect(() => {
+    const fetchBdOwners = async () => {
+      try {
+        const data = await api('bd-owners');
+        setBdOwners(data.bd_owners || []);
+      } catch (err) {
+        console.error('Failed to fetch BD owners:', err);
+      }
+    };
+    fetchBdOwners();
+  }, []);
+
+  const totalPages = Math.ceil(total / limit);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex justify-between items-center">
+        <div>
+          <h1 className="text-2xl font-bold">Campaigns</h1>
+          <p className="text-muted-foreground">{total} total campaigns</p>
+        </div>
+        <Button className="bg-[#6366f1] hover:bg-[#5558e3]" onClick={() => setCurrentPage('upload')}>
+          <Upload className="w-4 h-4 mr-2" />
+          Upload New
+        </Button>
+      </div>
+      
+      {/* Filters */}
+      <div className="flex gap-4">
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-48 bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <SelectValue placeholder="Filter by status" />
+          </SelectTrigger>
+          <SelectContent className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <SelectItem value="all">All Statuses</SelectItem>
+            <SelectItem value="pending_approval">Pending</SelectItem>
+            <SelectItem value="approved">Approved</SelectItem>
+            <SelectItem value="rejected">Rejected</SelectItem>
+          </SelectContent>
+        </Select>
+        
+        <Select value={bdOwnerFilter} onValueChange={setBdOwnerFilter}>
+          <SelectTrigger className="w-48 bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <SelectValue placeholder="Filter by BD Owner" />
+          </SelectTrigger>
+          <SelectContent className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+            <SelectItem value="all">All BD Owners</SelectItem>
+            {bdOwners.map((owner) => (
+              <SelectItem key={owner} value={owner}>{owner}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      
+      {/* Table */}
+      {loading ? (
+        <div className="flex items-center justify-center h-64">
+          <Loader2 className="w-8 h-8 animate-spin text-[#6366f1]" />
+        </div>
+      ) : campaigns.length === 0 ? (
+        <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardContent className="py-16 text-center">
+            <FileText className="w-16 h-16 mx-auto mb-4 opacity-30" />
+            <h3 className="text-lg font-medium mb-2">No campaigns yet</h3>
+            <p className="text-muted-foreground mb-4">Upload the first Commercial Approval sheet to get started.</p>
+            <Button className="bg-[#6366f1] hover:bg-[#5558e3]" onClick={() => setCurrentPage('upload')}>
+              <Upload className="w-4 h-4 mr-2" />
+              Upload Sheet
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <Table>
+            <TableHeader>
+              <TableRow className="border-[rgba(255,255,255,0.06)] hover:bg-transparent">
+                <TableHead className="w-12">Sr No</TableHead>
+                <TableHead>Code</TableHead>
+                <TableHead>Brand</TableHead>
+                <TableHead>BD Owner</TableHead>
+                <TableHead>Invoice Amount</TableHead>
+                <TableHead>Approval Status</TableHead>
+                <TableHead>Created</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {campaigns.map((campaign, idx) => (
+                <TableRow 
+                  key={campaign.id} 
+                  className="border-[rgba(255,255,255,0.06)] cursor-pointer hover:bg-[#1a1a24]"
+                  onClick={() => {
+                    setSelectedCampaignId(campaign.id);
+                    setCurrentPage('campaign-detail');
+                  }}
+                >
+                  <TableCell>{(page - 1) * limit + idx + 1}</TableCell>
+                  <TableCell className="font-mono text-sm">{campaign.campaign_code || '-'}</TableCell>
+                  <TableCell className="font-medium">{campaign.brand_name}</TableCell>
+                  <TableCell>{campaign.bd_owner}</TableCell>
+                  <TableCell>{formatINR(campaign.invoice_amount)}</TableCell>
+                  <TableCell><StatusBadge status={campaign.approval_status} /></TableCell>
+                  <TableCell className="text-muted-foreground">{formatDate(campaign.created_at)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
+      )}
+      
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-muted-foreground">
+            Showing {(page - 1) * limit + 1} - {Math.min(page * limit, total)} of {total}
+          </p>
+          <div className="flex gap-2">
+            <Button 
+              variant="outline" 
+              size="sm" 
+              className="border-[rgba(255,255,255,0.1)]"
+              disabled={page === 1}
+              onClick={() => setPage(p => p - 1)}
+            >
+              Previous
+            </Button>
+            <Button 
+              variant="outline" 
+              size="sm" 
+              className="border-[rgba(255,255,255,0.1)]"
+              disabled={page === totalPages}
+              onClick={() => setPage(p => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Campaign Detail Page Component
+const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
+  const [campaign, setCampaign] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [approving, setApproving] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+
+  useEffect(() => {
+    const fetchCampaign = async () => {
+      try {
+        const data = await api(`campaigns/${campaignId}`);
+        setCampaign(data);
+      } catch (err) {
+        console.error('Failed to fetch campaign:', err);
+        toast.error('Campaign not found');
+        setCurrentPage('campaigns');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchCampaign();
+  }, [campaignId, setCurrentPage]);
+
+  const handleApprove = async () => {
+    setApproving(true);
+    try {
+      const data = await api(`campaigns/${campaignId}/approve`, { method: 'POST' });
+      setCampaign(data.campaign);
+      toast.success('Campaign approved!');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const handleReject = async () => {
+    if (!rejectReason.trim()) return;
+    
+    setRejecting(true);
+    try {
+      const data = await api(`campaigns/${campaignId}/reject`, { 
+        method: 'POST',
+        body: { reason: rejectReason.trim() }
+      });
+      setCampaign(data.campaign);
+      setRejectModalOpen(false);
+      setRejectReason('');
+      toast.success('Campaign rejected');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setRejecting(false);
+    }
+  };
+
+  const copyCode = () => {
+    if (campaign?.campaign_code) {
+      navigator.clipboard.writeText(campaign.campaign_code);
+      toast.success('Campaign code copied!');
+    }
+  };
+
+  const canApprove = ['ceo', 'admin'].includes(user.role);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="w-8 h-8 animate-spin text-[#6366f1]" />
+      </div>
+    );
+  }
+
+  if (!campaign) {
+    return (
+      <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+        <CardContent className="py-16 text-center">
+          <AlertCircle className="w-16 h-16 mx-auto mb-4 opacity-30" />
+          <h3 className="text-lg font-medium">Campaign not found</h3>
+          <Button className="mt-4" variant="outline" onClick={() => setCurrentPage('campaigns')}>
+            Back to Campaigns
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-start justify-between">
+        <div>
+          <div className="flex items-center gap-3 mb-2">
+            <h1 className="text-2xl font-bold">{campaign.brand_name}</h1>
+            <StatusBadge status={campaign.approval_status} />
+          </div>
+          <div className="flex items-center gap-4 text-sm text-muted-foreground">
+            <span>BD: {campaign.bd_owner}</span>
+            <span>•</span>
+            <span>{campaign.deliverable || 'No deliverable specified'}</span>
+            <span>•</span>
+            <span>{campaign.source_file_name}</span>
+          </div>
+        </div>
+        <Button variant="outline" className="border-[rgba(255,255,255,0.1)]" onClick={() => setCurrentPage('campaigns')}>
+          Back
+        </Button>
+      </div>
+      
+      {/* Campaign Code (if approved) */}
+      {campaign.approval_status === 'approved' && campaign.campaign_code && (
+        <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardContent className="py-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-muted-foreground mb-1">Campaign Code</p>
+                <p className="text-3xl font-mono font-bold text-[#6366f1]">{campaign.campaign_code}</p>
+              </div>
+              <Button variant="outline" className="border-[rgba(255,255,255,0.1)]" onClick={copyCode}>
+                <Copy className="w-4 h-4 mr-2" />
+                Copy
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+      
+      {/* Rejection Info (if rejected) */}
+      {campaign.approval_status === 'rejected' && (
+        <Card className="bg-red-500/10 border-red-500/30">
+          <CardContent className="py-6">
+            <div className="flex items-start gap-4">
+              <XCircle className="w-8 h-8 text-red-500 flex-shrink-0" />
+              <div>
+                <h3 className="text-lg font-semibold text-red-500">❌ Campaign Rejected</h3>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Rejected by {campaign.rejecter_name || 'Unknown'} on {formatDate(campaign.rejected_at)}
+                </p>
+                <div className="mt-3 p-3 rounded bg-[#0a0a0f]">
+                  <p className="text-sm font-medium mb-1">Rejection Reason:</p>
+                  <p className="text-sm text-muted-foreground">{campaign.rejection_reason}</p>
+                </div>
+                <Button className="mt-4 bg-[#6366f1] hover:bg-[#5558e3]" onClick={() => setCurrentPage('upload')}>
+                  <Upload className="w-4 h-4 mr-2" />
+                  Upload Corrected File
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+      
+      {/* Approval Box (for CEO/Admin when pending) */}
+      {campaign.approval_status === 'pending_approval' && canApprove && (
+        <Card className="bg-yellow-500/10 border-yellow-500/30">
+          <CardHeader>
+            <CardTitle className="text-yellow-500">⏳ Pending Approval</CardTitle>
+            <CardDescription>Review the campaign details and approve or reject</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {/* Financial Summary */}
+            <div className="grid grid-cols-4 gap-4">
+              <div className="p-4 rounded-lg bg-[#0a0a0f] text-center">
+                <p className="text-xs text-muted-foreground">Invoice</p>
+                <p className="text-lg font-bold">{formatINR(campaign.invoice_amount)}</p>
+              </div>
+              <div className="p-4 rounded-lg bg-[#0a0a0f] text-center">
+                <p className="text-xs text-muted-foreground">GST ({campaign.gst_rate}%)</p>
+                <p className="text-lg font-bold text-green-500">+{formatINR(campaign.gst_amount)}</p>
+              </div>
+              <div className="p-4 rounded-lg bg-[#0a0a0f] text-center">
+                <p className="text-xs text-muted-foreground">TDS ({campaign.tds_rate}%)</p>
+                <p className="text-lg font-bold text-red-500">-{formatINR(campaign.tds_amount)}</p>
+              </div>
+              <div className="p-4 rounded-lg bg-[#6366f1]/20 text-center border border-[#6366f1]/30">
+                <p className="text-xs text-muted-foreground">Total Receivable</p>
+                <p className="text-lg font-bold text-[#6366f1]">{formatINR(campaign.total_receivable)}</p>
+              </div>
+            </div>
+            
+            {/* Cost Heads */}
+            {campaign.cost_heads && campaign.cost_heads.length > 0 && (
+              <div>
+                <h4 className="text-sm font-medium mb-2">Cost Heads</h4>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-[rgba(255,255,255,0.06)]">
+                      <TableHead>Name</TableHead>
+                      <TableHead>Category</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {campaign.cost_heads.map((head) => (
+                      <TableRow key={head.id} className="border-[rgba(255,255,255,0.06)]">
+                        <TableCell>{head.name}</TableCell>
+                        <TableCell className="capitalize">{head.category?.replace('_', ' ')}</TableCell>
+                        <TableCell className="text-right">{formatINR(head.budgeted_amount)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+            
+            {/* Action Buttons */}
+            <div className="flex gap-4 pt-4">
+              <Button 
+                className="flex-1 bg-green-600 hover:bg-green-700"
+                onClick={handleApprove}
+                disabled={approving}
+              >
+                {approving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
+                ✅ Approve Campaign
+              </Button>
+              <Button 
+                variant="destructive"
+                className="flex-1"
+                onClick={() => setRejectModalOpen(true)}
+              >
+                <X className="w-4 h-4 mr-2" />
+                ❌ Reject Campaign
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+      
+      {/* Financial Summary (for approved campaigns) */}
+      {campaign.approval_status === 'approved' && (
+        <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardHeader>
+            <CardTitle>Financial Summary</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-3 gap-4 mb-4">
+              <div className="p-4 rounded-lg bg-[#1a1a24] text-center">
+                <p className="text-sm text-muted-foreground">Invoice Amount</p>
+                <p className="text-2xl font-bold">{formatINR(campaign.invoice_amount)}</p>
+              </div>
+              <div className="p-4 rounded-lg bg-[#1a1a24] text-center">
+                <p className="text-sm text-muted-foreground">GST ({campaign.gst_rate}%)</p>
+                <p className="text-2xl font-bold text-green-500">+{formatINR(campaign.gst_amount)}</p>
+              </div>
+              <div className="p-4 rounded-lg bg-[#1a1a24] text-center">
+                <p className="text-sm text-muted-foreground">TDS ({campaign.tds_rate}%)</p>
+                <p className="text-2xl font-bold text-red-500">-{formatINR(campaign.tds_amount)}</p>
+              </div>
+            </div>
+            <div className="p-4 rounded-lg bg-[#6366f1]/10 border border-[#6366f1]/30 text-center">
+              <p className="text-sm text-muted-foreground">Total Receivable</p>
+              <p className="text-3xl font-bold text-[#6366f1]">{formatINR(campaign.total_receivable)}</p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+      
+      {/* Cost Heads Table (for approved campaigns) */}
+      {campaign.approval_status === 'approved' && campaign.cost_heads && campaign.cost_heads.length > 0 && (
+        <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <CardHeader>
+            <CardTitle>Cost Heads</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow className="border-[rgba(255,255,255,0.06)]">
+                  <TableHead>Name</TableHead>
+                  <TableHead>Category</TableHead>
+                  <TableHead className="text-right">Budgeted Amount</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {campaign.cost_heads.map((head) => (
+                  <TableRow key={head.id} className="border-[rgba(255,255,255,0.06)]">
+                    <TableCell className="font-medium">{head.name}</TableCell>
+                    <TableCell className="capitalize">{head.category?.replace('_', ' ')}</TableCell>
+                    <TableCell className="text-right">{formatINR(head.budgeted_amount)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+      
+      {/* Reject Modal */}
+      <Dialog open={rejectModalOpen} onOpenChange={setRejectModalOpen}>
+        <DialogContent className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <DialogHeader>
+            <DialogTitle>Reject Campaign</DialogTitle>
+            <DialogDescription>
+              Rejecting campaign for: <strong>{campaign.brand_name}</strong>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label htmlFor="reason">Rejection Reason *</Label>
+              <Textarea
+                id="reason"
+                placeholder="Please provide a reason for rejection..."
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                className="mt-2 bg-[#1a1a24] border-[rgba(255,255,255,0.06)]"
+                rows={4}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejectModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button 
+              variant="destructive" 
+              onClick={handleReject}
+              disabled={!rejectReason.trim() || rejecting}
+            >
+              {rejecting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+              Confirm Rejection
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+// Main App Component
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [currentPage, setCurrentPage] = useState('dashboard');
+  const [selectedCampaignId, setSelectedCampaignId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  useEffect(() => {
+    // Check URL params for page routing
+    const params = new URLSearchParams(window.location.search);
+    const page = params.get('page');
+    const reason = params.get('reason');
+    
+    if (reason === 'session_expired') {
+      setSessionExpired(true);
+    }
+    
+    if (page === 'login') {
+      setLoading(false);
+      return;
+    }
+    
+    // Check for existing session
+    const token = localStorage.getItem('token');
+    const storedUser = localStorage.getItem('user');
+    
+    if (token && storedUser) {
+      try {
+        setUser(JSON.parse(storedUser));
+      } catch (e) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+      }
+    }
+    
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    // Seed users on first load
+    const seedUsers = async () => {
+      try {
+        await fetch('/api/auth/seed', { method: 'POST' });
+      } catch (e) {
+        // Ignore errors
+      }
+    };
+    seedUsers();
+  }, []);
+
+  const handleLogin = (userData) => {
+    setUser(userData);
+    setSessionExpired(false);
+    // Clear URL params
+    window.history.replaceState({}, '', '/');
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    setUser(null);
+    setCurrentPage('dashboard');
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#0a0a0f]">
+        <Loader2 className="w-8 h-8 animate-spin text-[#6366f1]" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginPage onLogin={handleLogin} sessionExpired={sessionExpired} />;
+  }
+
+  return (
+    <AppLayout
+      user={user}
+      currentPage={currentPage}
+      setCurrentPage={setCurrentPage}
+      onLogout={handleLogout}
+    >
+      {currentPage === 'dashboard' && (
+        <DashboardPage 
+          user={user} 
+          setCurrentPage={setCurrentPage}
+          setSelectedCampaignId={setSelectedCampaignId}
+        />
+      )}
+      {currentPage === 'upload' && (
+        <UploadPage user={user} setCurrentPage={setCurrentPage} />
+      )}
+      {currentPage === 'campaigns' && (
+        <CampaignsPage 
+          user={user} 
+          setCurrentPage={setCurrentPage}
+          setSelectedCampaignId={setSelectedCampaignId}
+        />
+      )}
+      {currentPage === 'campaign-detail' && selectedCampaignId && (
+        <CampaignDetailPage 
+          user={user}
+          campaignId={selectedCampaignId}
+          setCurrentPage={setCurrentPage}
+        />
+      )}
+    </AppLayout>
+  );
+}
