@@ -246,12 +246,33 @@ export async function GET(request, { params }) {
         if (rejecter) rejecterName = rejecter.name;
       }
       
+      // Get pending revision if any
+      let pendingRevision = null;
+      const { data: revisions } = await supabase
+        .from('campaign_revisions')
+        .select('*')
+        .eq('campaign_id', id)
+        .eq('status', 'pending_revision_approval')
+        .single();
+      
+      if (revisions) {
+        let uploaderName = 'Unknown';
+        if (revisions.uploaded_by) {
+          const { data: uploader } = await supabase.from('user_profiles').select('name').eq('id', revisions.uploaded_by).single();
+          if (uploader) uploaderName = uploader.name;
+        }
+        pendingRevision = { ...revisions, uploader_name: uploaderName };
+      }
+      
       return NextResponse.json({
-        ...campaign,
-        cost_heads: costHeads || [],
-        creator_name: creatorName,
-        approver_name: approverName,
-        rejecter_name: rejecterName
+        campaign: {
+          ...campaign,
+          cost_heads: costHeads || [],
+          creator_name: creatorName,
+          approver_name: approverName,
+          rejecter_name: rejecterName,
+          pending_revision: pendingRevision
+        }
       }, { headers: corsHeaders() });
     }
     
@@ -332,6 +353,82 @@ export async function GET(request, { params }) {
       const bdOwners = [...new Set(campaigns?.map(c => c.bd_owner).filter(Boolean))];
       
       return NextResponse.json({ bd_owners: bdOwners }, { headers: corsHeaders() });
+    }
+    
+    // GET /api/campaigns/[id]/revisions - Get all revisions for a campaign
+    if (path.match(/^campaigns\/[^/]+\/revisions$/)) {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      const campaignId = path.split('/')[1];
+      
+      // Get all revisions for this campaign
+      const { data: revisions, error } = await supabase
+        .from('campaign_revisions')
+        .select('*')
+        .eq('campaign_id', campaignId)
+        .order('revision_number', { ascending: false });
+      
+      if (error) {
+        // Table might not exist yet
+        return NextResponse.json({ revisions: [], pendingRevision: null }, { headers: corsHeaders() });
+      }
+      
+      // Find pending revision if any
+      const pendingRevision = revisions?.find(r => r.status === 'pending_revision_approval') || null;
+      
+      // Get names for all users
+      const revisionsWithNames = await Promise.all((revisions || []).map(async (rev) => {
+        let uploaderName = 'Unknown';
+        let approverName = null;
+        let rejecterName = null;
+        
+        if (rev.uploaded_by) {
+          const { data: uploader } = await supabase.from('user_profiles').select('name').eq('id', rev.uploaded_by).single();
+          if (uploader) uploaderName = uploader.name;
+        }
+        if (rev.approved_by) {
+          const { data: approver } = await supabase.from('user_profiles').select('name').eq('id', rev.approved_by).single();
+          if (approver) approverName = approver.name;
+        }
+        if (rev.rejected_by) {
+          const { data: rejecter } = await supabase.from('user_profiles').select('name').eq('id', rev.rejected_by).single();
+          if (rejecter) rejecterName = rejecter.name;
+        }
+        
+        return { ...rev, uploader_name: uploaderName, approver_name: approverName, rejecter_name: rejecterName };
+      }));
+      
+      return NextResponse.json({ 
+        revisions: revisionsWithNames, 
+        pendingRevision: pendingRevision ? revisionsWithNames.find(r => r.id === pendingRevision.id) : null 
+      }, { headers: corsHeaders() });
+    }
+    
+    // GET /api/revisions/pending - Get all pending revisions (for CEO/Admin dashboard)
+    if (path === 'revisions/pending') {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      if (!['ceo', 'admin'].includes(user.role)) {
+        return NextResponse.json({ error: 'Access denied' }, { status: 403, headers: corsHeaders() });
+      }
+      
+      const { data: revisions, error } = await supabase
+        .from('campaign_revisions')
+        .select('*, campaigns(brand_name, campaign_code)')
+        .eq('status', 'pending_revision_approval')
+        .order('created_at', { ascending: false });
+      
+      if (error) {
+        return NextResponse.json({ revisions: [] }, { headers: corsHeaders() });
+      }
+      
+      return NextResponse.json({ revisions: revisions || [] }, { headers: corsHeaders() });
     }
     
     return NextResponse.json({ error: 'Not found' }, { status: 404, headers: corsHeaders() });
@@ -919,6 +1016,482 @@ export async function POST(request, { params }) {
       }
       
       return NextResponse.json({ campaign: updatedCampaign }, { headers: corsHeaders() });
+    }
+    
+    // POST /api/campaigns/[id]/revisions - Submit a new revision
+    if (path.match(/^campaigns\/[^/]+\/revisions$/)) {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      // Check user role
+      const allowedRoles = ['bd_team', 'sales_team', 'sales_manager', 'ceo', 'admin'];
+      if (!allowedRoles.includes(user.role)) {
+        return NextResponse.json({ error: 'You do not have permission to submit revisions' }, { status: 403, headers: corsHeaders() });
+      }
+      
+      const campaignId = path.split('/')[1];
+      
+      // Get the campaign
+      const { data: campaign, error: campaignError } = await supabase
+        .from('campaigns')
+        .select('*')
+        .eq('id', campaignId)
+        .is('deleted_at', null)
+        .single();
+      
+      if (campaignError || !campaign) {
+        return NextResponse.json({ error: 'Campaign not found' }, { status: 404, headers: corsHeaders() });
+      }
+      
+      // Must be approved to revise
+      if (campaign.approval_status !== 'approved') {
+        return NextResponse.json({ error: 'Only approved campaigns can have revisions' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      // Check if there's already a pending revision
+      const { data: existingPending } = await supabase
+        .from('campaign_revisions')
+        .select('id, revision_number')
+        .eq('campaign_id', campaignId)
+        .eq('status', 'pending_revision_approval')
+        .single();
+      
+      if (existingPending) {
+        return NextResponse.json({ 
+          error: 'This campaign already has a pending revision (Revision #' + existingPending.revision_number + '). Please wait for CEO approval before submitting another revision.' 
+        }, { status: 400, headers: corsHeaders() });
+      }
+      
+      // Parse the uploaded file
+      const formData = await request.formData();
+      const file = formData.get('file');
+      const revisionReason = formData.get('revision_reason');
+      
+      if (!file) {
+        return NextResponse.json({ error: 'No file uploaded' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      if (!revisionReason || revisionReason.trim().length === 0) {
+        return NextResponse.json({ error: 'Revision reason is required' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      const fileName = file.name.toLowerCase();
+      if (!fileName.endsWith('.xlsx') && !fileName.endsWith('.xls')) {
+        return NextResponse.json({ error: 'Invalid file type. Only .xlsx or .xls files are allowed.' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      const buffer = Buffer.from(await file.arrayBuffer());
+      const fileHash = crypto.createHash('md5').update(buffer).digest('hex');
+      
+      // Check if same as original file
+      if (campaign.source_file_hash === fileHash) {
+        return NextResponse.json({ 
+          error: 'This is the same as the original approved file. No changes detected.' 
+        }, { status: 400, headers: corsHeaders() });
+      }
+      
+      // Check if file was already submitted as a revision
+      const { data: existingRevision } = await supabase
+        .from('campaign_revisions')
+        .select('revision_number, created_at')
+        .eq('campaign_id', campaignId)
+        .eq('source_file_hash', fileHash)
+        .single();
+      
+      if (existingRevision) {
+        return NextResponse.json({ 
+          error: `This file was already submitted as revision #${existingRevision.revision_number} on ${new Date(existingRevision.created_at).toLocaleDateString('en-IN')}` 
+        }, { status: 400, headers: corsHeaders() });
+      }
+      
+      // Parse Excel
+      let parsed;
+      try {
+        parsed = parseExcelFile(buffer);
+      } catch (error) {
+        return NextResponse.json({ error: 'Failed to parse Excel file: ' + error.message }, { status: 422, headers: corsHeaders() });
+      }
+      
+      if (!parsed.invoice_amount || parsed.invoice_amount <= 0) {
+        return NextResponse.json({ error: 'Invoice amount is required' }, { status: 422, headers: corsHeaders() });
+      }
+      
+      // Get current cost heads
+      const { data: currentCostHeads } = await supabase
+        .from('cost_heads')
+        .select('*')
+        .eq('campaign_id', campaignId)
+        .is('deleted_at', null);
+      
+      // Calculate new financials
+      const gstAmount = parsed.gst_amount || parsed.invoice_amount * 0.18;
+      const tdsAmount = parsed.tds_amount || parsed.invoice_amount * 0.10;
+      const totalReceivable = parsed.invoice_amount + gstAmount - tdsAmount;
+      const totalBudget = (parsed.cost_heads || []).reduce((sum, ch) => sum + (ch.budgeted_amount || 0), 0);
+      const currentTotalBudget = (currentCostHeads || []).reduce((sum, ch) => sum + (ch.budgeted_amount || 0), 0);
+      
+      // Calculate changes summary
+      const changesSummary = {
+        fields_changed: [],
+        invoice_change: {
+          old: campaign.invoice_amount,
+          new: parsed.invoice_amount,
+          diff: parsed.invoice_amount - campaign.invoice_amount,
+          percentage: ((parsed.invoice_amount - campaign.invoice_amount) / campaign.invoice_amount * 100).toFixed(1)
+        },
+        budget_change: {
+          old: currentTotalBudget,
+          new: totalBudget,
+          diff: totalBudget - currentTotalBudget,
+          percentage: currentTotalBudget > 0 ? ((totalBudget - currentTotalBudget) / currentTotalBudget * 100).toFixed(1) : '100'
+        },
+        cost_heads_added: [],
+        cost_heads_removed: [],
+        cost_heads_modified: []
+      };
+      
+      // Track field changes
+      if (campaign.invoice_amount !== parsed.invoice_amount) changesSummary.fields_changed.push('invoice_amount');
+      if (campaign.bd_owner !== (parsed.bd_owner || campaign.bd_owner)) changesSummary.fields_changed.push('bd_owner');
+      if (campaign.deliverable !== (parsed.deliverable || campaign.deliverable)) changesSummary.fields_changed.push('deliverable');
+      
+      // Compare cost heads
+      const currentCostHeadNames = new Set((currentCostHeads || []).map(ch => ch.name.toLowerCase()));
+      const newCostHeadNames = new Set((parsed.cost_heads || []).map(ch => ch.name.toLowerCase()));
+      
+      // Find added
+      for (const ch of (parsed.cost_heads || [])) {
+        if (!currentCostHeadNames.has(ch.name.toLowerCase())) {
+          changesSummary.cost_heads_added.push({ name: ch.name, amount: ch.budgeted_amount });
+        }
+      }
+      
+      // Find removed
+      for (const ch of (currentCostHeads || [])) {
+        if (!newCostHeadNames.has(ch.name.toLowerCase())) {
+          changesSummary.cost_heads_removed.push({ name: ch.name, amount: ch.budgeted_amount });
+        }
+      }
+      
+      // Find modified
+      for (const newCh of (parsed.cost_heads || [])) {
+        const oldCh = (currentCostHeads || []).find(c => c.name.toLowerCase() === newCh.name.toLowerCase());
+        if (oldCh && oldCh.budgeted_amount !== newCh.budgeted_amount) {
+          changesSummary.cost_heads_modified.push({
+            name: newCh.name,
+            old_amount: oldCh.budgeted_amount,
+            new_amount: newCh.budgeted_amount,
+            diff: newCh.budgeted_amount - oldCh.budgeted_amount
+          });
+        }
+      }
+      
+      // Get next revision number
+      const { data: maxRevision } = await supabase
+        .from('campaign_revisions')
+        .select('revision_number')
+        .eq('campaign_id', campaignId)
+        .order('revision_number', { ascending: false })
+        .limit(1)
+        .single();
+      
+      const nextRevisionNumber = (maxRevision?.revision_number || 0) + 1;
+      
+      // Insert revision
+      const { data: revision, error: revisionError } = await supabase
+        .from('campaign_revisions')
+        .insert({
+          campaign_id: campaignId,
+          revision_number: nextRevisionNumber,
+          brand_name: parsed.brand_name || campaign.brand_name,
+          bd_owner: parsed.bd_owner || campaign.bd_owner,
+          deliverable: parsed.deliverable || campaign.deliverable,
+          invoice_amount: parsed.invoice_amount,
+          gst_amount: gstAmount,
+          tds_amount: tdsAmount,
+          total_receivable: totalReceivable,
+          total_budget: totalBudget,
+          cost_heads: parsed.cost_heads || [],
+          source_file_name: file.name,
+          source_file_hash: fileHash,
+          revision_reason: revisionReason.trim(),
+          status: 'pending_revision_approval',
+          uploaded_by: user.id,
+          uploaded_by_name: user.name,
+          changes_summary: changesSummary
+        })
+        .select()
+        .single();
+      
+      if (revisionError) {
+        console.error('Revision insert error:', revisionError);
+        return NextResponse.json({ error: 'Failed to create revision: ' + revisionError.message }, { status: 500, headers: corsHeaders() });
+      }
+      
+      // Update campaign to show pending revision
+      await supabase
+        .from('campaigns')
+        .update({ has_pending_revision: true })
+        .eq('id', campaignId);
+      
+      // Log to audit
+      await supabase.from('audit_log').insert({
+        table_name: 'campaign_revisions',
+        record_id: revision.id,
+        action: 'revision_submitted',
+        changed_by: user.id,
+        old_data: { invoice_amount: campaign.invoice_amount, total_budget: currentTotalBudget },
+        new_data: { invoice_amount: parsed.invoice_amount, total_budget: totalBudget, revision_number: nextRevisionNumber }
+      });
+      
+      // Notify CEO and Admin with special notification type
+      await createNotificationsForRoles(
+        supabase,
+        ['ceo', 'admin'],
+        'revision_pending',
+        `Revision Pending: ${campaign.brand_name} ${campaign.campaign_code}`,
+        `${user.name} submitted revision #${nextRevisionNumber} — Invoice changed from ${formatINR(campaign.invoice_amount)} to ${formatINR(parsed.invoice_amount)}`,
+        campaignId,
+        campaign.campaign_code
+      );
+      
+      return NextResponse.json({ 
+        revision,
+        changes_summary: changesSummary,
+        message: 'Revision submitted successfully. Pending CEO approval.'
+      }, { headers: corsHeaders() });
+    }
+    
+    // POST /api/campaigns/[id]/revisions/[revisionId]/approve - Approve a revision
+    if (path.match(/^campaigns\/[^/]+\/revisions\/[^/]+\/approve$/)) {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      if (!['ceo', 'admin'].includes(user.role)) {
+        return NextResponse.json({ error: 'Only CEO and Admin can approve revisions' }, { status: 403, headers: corsHeaders() });
+      }
+      
+      const parts = path.split('/');
+      const campaignId = parts[1];
+      const revisionId = parts[3];
+      
+      // Get the revision
+      const { data: revision, error: revError } = await supabase
+        .from('campaign_revisions')
+        .select('*')
+        .eq('id', revisionId)
+        .eq('campaign_id', campaignId)
+        .single();
+      
+      if (revError || !revision) {
+        return NextResponse.json({ error: 'Revision not found' }, { status: 404, headers: corsHeaders() });
+      }
+      
+      if (revision.status !== 'pending_revision_approval') {
+        return NextResponse.json({ error: 'This revision is not pending approval' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      // Get current campaign for audit log
+      const { data: campaign } = await supabase
+        .from('campaigns')
+        .select('*')
+        .eq('id', campaignId)
+        .single();
+      
+      // Get current cost heads for audit
+      const { data: currentCostHeads } = await supabase
+        .from('cost_heads')
+        .select('*')
+        .eq('campaign_id', campaignId)
+        .is('deleted_at', null);
+      
+      // Update the revision status
+      await supabase
+        .from('campaign_revisions')
+        .update({
+          status: 'approved',
+          approved_by: user.id,
+          approved_at: new Date().toISOString()
+        })
+        .eq('id', revisionId);
+      
+      // Update the campaign with new values (KEEP CAMPAIGN CODE!)
+      await supabase
+        .from('campaigns')
+        .update({
+          brand_name: revision.brand_name,
+          bd_owner: revision.bd_owner,
+          deliverable: revision.deliverable,
+          invoice_amount: revision.invoice_amount,
+          gst_amount: revision.gst_amount,
+          tds_amount: revision.tds_amount,
+          total_receivable: revision.total_receivable,
+          current_revision_number: revision.revision_number,
+          has_pending_revision: false
+        })
+        .eq('id', campaignId);
+      
+      // Soft delete old cost heads
+      await supabase
+        .from('cost_heads')
+        .update({ deleted_at: new Date().toISOString() })
+        .eq('campaign_id', campaignId)
+        .is('deleted_at', null);
+      
+      // Insert new cost heads from revision
+      const newCostHeads = revision.cost_heads || [];
+      for (const ch of newCostHeads) {
+        await supabase.from('cost_heads').insert({
+          campaign_id: campaignId,
+          name: ch.name,
+          category: ch.category,
+          budgeted_amount: ch.budgeted_amount
+        });
+      }
+      
+      // Log to audit
+      await supabase.from('audit_log').insert({
+        table_name: 'campaigns',
+        record_id: campaignId,
+        action: 'revision_approved',
+        changed_by: user.id,
+        old_data: { 
+          invoice_amount: campaign?.invoice_amount, 
+          revision_number: campaign?.current_revision_number || 0,
+          cost_heads: currentCostHeads?.map(ch => ({ name: ch.name, amount: ch.budgeted_amount }))
+        },
+        new_data: { 
+          invoice_amount: revision.invoice_amount, 
+          revision_number: revision.revision_number,
+          cost_heads: newCostHeads.map(ch => ({ name: ch.name, amount: ch.budgeted_amount }))
+        }
+      });
+      
+      // Notify the uploader
+      if (revision.uploaded_by) {
+        await createNotification(
+          supabase,
+          revision.uploaded_by,
+          'revision_approved',
+          `Revision #${revision.revision_number} Approved ✅`,
+          `${campaign?.brand_name} ${campaign?.campaign_code} — Your revision has been approved`,
+          campaignId,
+          campaign?.campaign_code
+        );
+      }
+      
+      // Notify sales manager
+      await createNotificationsForRoles(
+        supabase,
+        ['sales_manager'],
+        'revision_approved',
+        `Campaign Updated: ${campaign?.brand_name}`,
+        `Revision #${revision.revision_number} approved — Invoice: ${formatINR(revision.invoice_amount)}`,
+        campaignId,
+        campaign?.campaign_code
+      );
+      
+      return NextResponse.json({ 
+        success: true, 
+        message: 'Revision approved. Campaign has been updated.',
+        revision_number: revision.revision_number
+      }, { headers: corsHeaders() });
+    }
+    
+    // POST /api/campaigns/[id]/revisions/[revisionId]/reject - Reject a revision
+    if (path.match(/^campaigns\/[^/]+\/revisions\/[^/]+\/reject$/)) {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      if (!['ceo', 'admin'].includes(user.role)) {
+        return NextResponse.json({ error: 'Only CEO and Admin can reject revisions' }, { status: 403, headers: corsHeaders() });
+      }
+      
+      const parts = path.split('/');
+      const campaignId = parts[1];
+      const revisionId = parts[3];
+      
+      const body = await request.json();
+      const rejectionReason = body.reason?.trim();
+      
+      if (!rejectionReason) {
+        return NextResponse.json({ error: 'Rejection reason is required' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      // Get the revision
+      const { data: revision, error: revError } = await supabase
+        .from('campaign_revisions')
+        .select('*')
+        .eq('id', revisionId)
+        .eq('campaign_id', campaignId)
+        .single();
+      
+      if (revError || !revision) {
+        return NextResponse.json({ error: 'Revision not found' }, { status: 404, headers: corsHeaders() });
+      }
+      
+      if (revision.status !== 'pending_revision_approval') {
+        return NextResponse.json({ error: 'This revision is not pending approval' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      // Get campaign for notification
+      const { data: campaign } = await supabase
+        .from('campaigns')
+        .select('brand_name, campaign_code')
+        .eq('id', campaignId)
+        .single();
+      
+      // Update the revision status
+      await supabase
+        .from('campaign_revisions')
+        .update({
+          status: 'rejected',
+          rejected_by: user.id,
+          rejected_at: new Date().toISOString(),
+          rejected_reason: rejectionReason
+        })
+        .eq('id', revisionId);
+      
+      // Clear pending revision flag on campaign
+      await supabase
+        .from('campaigns')
+        .update({ has_pending_revision: false })
+        .eq('id', campaignId);
+      
+      // Log to audit
+      await supabase.from('audit_log').insert({
+        table_name: 'campaign_revisions',
+        record_id: revisionId,
+        action: 'revision_rejected',
+        changed_by: user.id,
+        old_data: { status: 'pending_revision_approval' },
+        new_data: { status: 'rejected', rejection_reason: rejectionReason }
+      });
+      
+      // Notify the uploader
+      if (revision.uploaded_by) {
+        await createNotification(
+          supabase,
+          revision.uploaded_by,
+          'revision_rejected',
+          `Revision #${revision.revision_number} Rejected ❌`,
+          `${campaign?.brand_name} ${campaign?.campaign_code} — Reason: ${rejectionReason}`,
+          campaignId,
+          campaign?.campaign_code
+        );
+      }
+      
+      return NextResponse.json({ 
+        success: true, 
+        message: 'Revision rejected.',
+        revision_number: revision.revision_number
+      }, { headers: corsHeaders() });
     }
     
     return NextResponse.json({ error: 'Not found' }, { status: 404, headers: corsHeaders() });

@@ -111,6 +111,40 @@ EIPI Finance is a full-stack web application for an influencer marketing agency 
 - **March 16, 2026**: All API endpoints tested and working
 - **March 16, 2026**: Frontend testing completed with 100% pass rate
 - **March 16, 2026**: Complete UI Redesign - Fiscalis Style
+- **March 16, 2026**: Added EiPi Media logo to app
+- **March 16, 2026**: Implemented Campaign Revision feature
+
+## Campaign Revision Feature (Added March 16, 2026)
+
+### How It Works
+- **Upload Revision**: On any approved campaign, BD team/sales can upload a revised Excel file
+- **Side-by-Side Comparison**: Shows old vs new values with yellow highlights for changes
+- **CEO Approval Required**: Revisions go to pending state until CEO/Admin approves
+- **Campaign Code Never Changes**: DCH-2025-001-X4K9 stays the same across all revisions
+- **Revision History**: Timeline view showing all versions with View Changes button
+
+### API Endpoints
+- `GET /api/campaigns/{id}/revisions` - Get all revisions for a campaign
+- `POST /api/campaigns/{id}/revisions` - Submit a new revision
+- `POST /api/campaigns/{id}/revisions/{revId}/approve` - Approve revision
+- `POST /api/campaigns/{id}/revisions/{revId}/reject` - Reject revision
+- `GET /api/revisions/pending` - Get all pending revisions (CEO/Admin)
+
+### Database
+- **New Table**: `campaign_revisions` - stores all revision data
+- **New Columns on campaigns**: `current_revision_number`, `has_pending_revision`
+- **Migration SQL**: `/app/migrations/campaign_revisions.sql`
+
+### Notifications
+- **revision_pending**: Double ascending tone (CEO/Admin)
+- **revision_approved**: Pleasant ding (BD uploader)
+- **revision_rejected**: Low tone (BD uploader)
+
+### Rules
+- Only one pending revision allowed per campaign
+- Finance cannot log expenses while revision is pending
+- Original version (v0) always preserved and viewable
+- Revisions are append-only (never deleted)
 
 ## UI Design System - Fiscalis Style (Updated March 16, 2026)
 

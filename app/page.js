@@ -7,7 +7,8 @@ import {
   AlertCircle, FileSpreadsheet, Clock, User, Building2, IndianRupee, Loader2, 
   CheckCircle2, XCircle, AlertTriangle, Users, Eye, EyeOff, Trash2, Search,
   Download, TrendingUp, TrendingDown, DollarSign, Wallet, MoreHorizontal,
-  ArrowUpRight, CreditCard, PieChart, BarChart3, ChevronRight
+  ArrowUpRight, CreditCard, PieChart, BarChart3, ChevronRight, History, Lock,
+  RefreshCw, ArrowUp, ArrowDown, Plus, Minus, Edit
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -264,6 +265,49 @@ const playDefaultSound = () => {
   } catch (err) { console.error('Sound error:', err); }
 };
 
+// Sound for revision pending - double ascending tone (louder)
+const playRevisionPendingSound = () => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const notes = [659.25, 880.00]; // E5, A5 - ascending
+    
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.value = freq;
+      osc.type = 'sine';
+      const startTime = ctx.currentTime + i * 0.2;
+      gain.gain.setValueAtTime(0.5, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.18);
+      osc.start(startTime);
+      osc.stop(startTime + 0.18);
+    });
+    
+    // Second set for emphasis
+    setTimeout(() => {
+      const ctx2 = new (window.AudioContext || window.webkitAudioContext)();
+      notes.forEach((freq, i) => {
+        const osc = ctx2.createOscillator();
+        const gain = ctx2.createGain();
+        osc.connect(gain);
+        gain.connect(ctx2.destination);
+        osc.frequency.value = freq * 1.5; // Higher octave
+        osc.type = 'sine';
+        const startTime = ctx2.currentTime + i * 0.15;
+        gain.gain.setValueAtTime(0.4, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.15);
+        osc.start(startTime);
+        osc.stop(startTime + 0.15);
+      });
+      setTimeout(() => ctx2.close(), 500);
+    }, 400);
+    
+    setTimeout(() => ctx.close(), 600);
+  } catch (err) { console.error('Sound error:', err); }
+};
+
 const playNotificationSoundByType = (notificationType, userRole) => {
   switch (notificationType) {
     case 'user_registration':
@@ -277,6 +321,15 @@ const playNotificationSoundByType = (notificationType, userRole) => {
       else if (['ceo', 'admin'].includes(userRole)) playCampaignCodeSound();
       break;
     case 'campaign_rejected':
+      playRejectedSound();
+      break;
+    case 'revision_pending':
+      if (['ceo', 'admin'].includes(userRole)) playRevisionPendingSound();
+      break;
+    case 'revision_approved':
+      playApprovedSound();
+      break;
+    case 'revision_rejected':
       playRejectedSound();
       break;
     default:
@@ -1652,7 +1705,7 @@ const CampaignsPage = ({ user, setCurrentPage, setSelectedCampaignId }) => {
 };
 
 // =============================================
-// CAMPAIGN DETAIL PAGE - FISCALIS STYLE
+// CAMPAIGN DETAIL PAGE - FISCALIS STYLE WITH REVISIONS
 // =============================================
 const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
   const [campaign, setCampaign] = useState(null);
@@ -1660,21 +1713,53 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
   const [actionLoading, setActionLoading] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  
+  // Revision states
+  const [activeTab, setActiveTab] = useState('details');
+  const [revisions, setRevisions] = useState([]);
+  const [pendingRevision, setPendingRevision] = useState(null);
+  const [showRevisionUpload, setShowRevisionUpload] = useState(false);
+  const [revisionFile, setRevisionFile] = useState(null);
+  const [revisionReason, setRevisionReason] = useState('');
+  const [revisionPreview, setRevisionPreview] = useState(null);
+  const [revisionChanges, setRevisionChanges] = useState(null);
+  const [revisionUploading, setRevisionUploading] = useState(false);
+  const [revisionRejectModalOpen, setRevisionRejectModalOpen] = useState(false);
+  const [revisionRejectReason, setRevisionRejectReason] = useState('');
+  const [viewChangesModal, setViewChangesModal] = useState(null);
+
+  const fetchCampaign = useCallback(async () => {
+    try {
+      const data = await api(`campaigns/${campaignId}`);
+      setCampaign(data.campaign);
+      if (data.campaign?.pending_revision) {
+        setPendingRevision(data.campaign.pending_revision);
+      }
+    } catch (err) {
+      console.error('Failed to fetch campaign:', err);
+      toast.error('Failed to load campaign');
+    } finally {
+      setLoading(false);
+    }
+  }, [campaignId]);
+
+  const fetchRevisions = useCallback(async () => {
+    try {
+      const data = await api(`campaigns/${campaignId}/revisions`);
+      setRevisions(data.revisions || []);
+      if (data.pendingRevision) {
+        setPendingRevision(data.pendingRevision);
+      }
+    } catch (err) {
+      // Table might not exist yet
+      setRevisions([]);
+    }
+  }, [campaignId]);
 
   useEffect(() => {
-    const fetchCampaign = async () => {
-      try {
-        const data = await api(`campaigns/${campaignId}`);
-        setCampaign(data.campaign);
-      } catch (err) {
-        console.error('Failed to fetch campaign:', err);
-        toast.error('Failed to load campaign');
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchCampaign();
-  }, [campaignId]);
+    fetchRevisions();
+  }, [fetchCampaign, fetchRevisions]);
 
   const handleApprove = async () => {
     setActionLoading(true);
@@ -1710,6 +1795,195 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
     }
   };
 
+  // Revision upload handler
+  const handleRevisionFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    if (!file.name.endsWith('.xlsx') && !file.name.endsWith('.xls')) {
+      toast.error('Please upload an Excel file (.xlsx or .xls)');
+      return;
+    }
+    
+    setRevisionFile(file);
+    setRevisionUploading(true);
+    
+    // Parse the file to preview
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('revision_reason', 'preview');
+    
+    try {
+      // Use upload endpoint to parse
+      const token = localStorage.getItem('token');
+      const response = await fetch(`/api/upload?preview=true`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        body: formData
+      });
+      
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to parse file');
+      }
+      
+      setRevisionPreview(data.campaign);
+      
+      // Calculate changes
+      const changes = calculateChanges(campaign, data.campaign);
+      setRevisionChanges(changes);
+      
+    } catch (err) {
+      toast.error(err.message);
+      setRevisionFile(null);
+    } finally {
+      setRevisionUploading(false);
+    }
+  };
+
+  const calculateChanges = (oldCampaign, newCampaign) => {
+    const changes = {
+      fields: [],
+      invoice: {
+        old: oldCampaign?.invoice_amount || 0,
+        new: newCampaign?.invoice_amount || 0,
+        changed: oldCampaign?.invoice_amount !== newCampaign?.invoice_amount
+      },
+      bd_owner: {
+        old: oldCampaign?.bd_owner || '',
+        new: newCampaign?.bd_owner || oldCampaign?.bd_owner || '',
+        changed: (newCampaign?.bd_owner || oldCampaign?.bd_owner) !== oldCampaign?.bd_owner
+      },
+      deliverable: {
+        old: oldCampaign?.deliverable || '',
+        new: newCampaign?.deliverable || oldCampaign?.deliverable || '',
+        changed: (newCampaign?.deliverable || oldCampaign?.deliverable) !== oldCampaign?.deliverable
+      },
+      costHeadsAdded: [],
+      costHeadsRemoved: [],
+      costHeadsModified: []
+    };
+    
+    const oldCostHeads = oldCampaign?.cost_heads || [];
+    const newCostHeads = newCampaign?.cost_heads || [];
+    
+    const oldNames = new Set(oldCostHeads.map(ch => ch.name?.toLowerCase()));
+    const newNames = new Set(newCostHeads.map(ch => ch.name?.toLowerCase()));
+    
+    // Added
+    for (const ch of newCostHeads) {
+      if (!oldNames.has(ch.name?.toLowerCase())) {
+        changes.costHeadsAdded.push(ch);
+      }
+    }
+    
+    // Removed
+    for (const ch of oldCostHeads) {
+      if (!newNames.has(ch.name?.toLowerCase())) {
+        changes.costHeadsRemoved.push(ch);
+      }
+    }
+    
+    // Modified
+    for (const newCh of newCostHeads) {
+      const oldCh = oldCostHeads.find(c => c.name?.toLowerCase() === newCh.name?.toLowerCase());
+      if (oldCh && oldCh.budgeted_amount !== newCh.budgeted_amount) {
+        changes.costHeadsModified.push({
+          name: newCh.name,
+          old: oldCh.budgeted_amount,
+          new: newCh.budgeted_amount
+        });
+      }
+    }
+    
+    return changes;
+  };
+
+  const handleSubmitRevision = async () => {
+    if (!revisionFile || !revisionReason.trim()) {
+      toast.error('Please provide a revision reason');
+      return;
+    }
+    
+    setRevisionUploading(true);
+    
+    const formData = new FormData();
+    formData.append('file', revisionFile);
+    formData.append('revision_reason', revisionReason.trim());
+    
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`/api/campaigns/${campaignId}/revisions`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        body: formData
+      });
+      
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to submit revision');
+      }
+      
+      toast.success('Revision submitted for approval!');
+      setShowRevisionUpload(false);
+      setRevisionFile(null);
+      setRevisionReason('');
+      setRevisionPreview(null);
+      setRevisionChanges(null);
+      fetchCampaign();
+      fetchRevisions();
+      
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setRevisionUploading(false);
+    }
+  };
+
+  const handleApproveRevision = async () => {
+    if (!pendingRevision) return;
+    
+    setActionLoading(true);
+    try {
+      await api(`campaigns/${campaignId}/revisions/${pendingRevision.id}/approve`, { method: 'POST' });
+      toast.success('Revision approved! Campaign updated.');
+      setPendingRevision(null);
+      fetchCampaign();
+      fetchRevisions();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleRejectRevision = async () => {
+    if (!pendingRevision || !revisionRejectReason.trim()) {
+      toast.error('Please provide a rejection reason');
+      return;
+    }
+    
+    setActionLoading(true);
+    try {
+      await api(`campaigns/${campaignId}/revisions/${pendingRevision.id}/reject`, { 
+        method: 'POST',
+        body: { reason: revisionRejectReason.trim() }
+      });
+      toast.success('Revision rejected');
+      setRevisionRejectModalOpen(false);
+      setRevisionRejectReason('');
+      setPendingRevision(null);
+      fetchCampaign();
+      fetchRevisions();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -1732,6 +2006,9 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
 
   const costHeads = campaign.cost_heads || [];
   const totalBudget = costHeads.reduce((sum, ch) => sum + (ch.budgeted_amount || 0), 0);
+  const canUploadRevision = campaign.approval_status === 'approved' && 
+    ['bd_team', 'sales_team', 'sales_manager', 'ceo', 'admin'].includes(user.role) &&
+    !pendingRevision;
 
   return (
     <div className="space-y-6">
@@ -1740,6 +2017,100 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
         <ChevronDown className="w-4 h-4 mr-1 rotate-90" />
         Back to Campaigns
       </Button>
+
+      {/* Pending Revision Banner */}
+      {pendingRevision && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center">
+                <RefreshCw className="w-5 h-5 text-amber-600" />
+              </div>
+              <div>
+                <p className="font-semibold text-amber-900">
+                  Revision #{pendingRevision.revision_number} pending CEO approval
+                </p>
+                <p className="text-sm text-amber-700">
+                  Uploaded {formatTimeAgo(pendingRevision.created_at)} by {pendingRevision.uploader_name || 'Unknown'}
+                </p>
+              </div>
+            </div>
+            {['ceo', 'admin'].includes(user.role) && (
+              <div className="flex gap-2">
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  className="border-red-200 text-red-600 hover:bg-red-50"
+                  onClick={() => setRevisionRejectModalOpen(true)}
+                  disabled={actionLoading}
+                >
+                  <X className="w-4 h-4 mr-1" />
+                  Reject
+                </Button>
+                <Button 
+                  size="sm"
+                  className="bg-[#22c55e] hover:bg-[#16a34a] text-white"
+                  onClick={handleApproveRevision}
+                  disabled={actionLoading}
+                >
+                  {actionLoading ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Check className="w-4 h-4 mr-1" />}
+                  Approve
+                </Button>
+              </div>
+            )}
+          </div>
+          
+          {/* Show revision changes preview */}
+          {pendingRevision.changes_summary && (
+            <div className="mt-4 pt-4 border-t border-amber-200">
+              <p className="text-sm font-medium text-amber-900 mb-2">Changes Summary:</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {pendingRevision.changes_summary.invoice_change && (
+                  <div className="bg-white rounded-lg p-3 border border-amber-200">
+                    <p className="text-xs text-slate-500">Invoice Amount</p>
+                    <p className="font-mono text-sm">
+                      <span className="text-red-500 line-through">{formatINR(pendingRevision.changes_summary.invoice_change.old)}</span>
+                      <span className="mx-1">→</span>
+                      <span className="text-green-600 font-semibold">{formatINR(pendingRevision.changes_summary.invoice_change.new)}</span>
+                    </p>
+                    <p className="text-xs mt-1">
+                      <span className={`${parseFloat(pendingRevision.changes_summary.invoice_change.percentage) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                        {parseFloat(pendingRevision.changes_summary.invoice_change.percentage) >= 0 ? '+' : ''}{pendingRevision.changes_summary.invoice_change.percentage}%
+                      </span>
+                    </p>
+                  </div>
+                )}
+                {pendingRevision.changes_summary.budget_change && (
+                  <div className="bg-white rounded-lg p-3 border border-amber-200">
+                    <p className="text-xs text-slate-500">Total Budget</p>
+                    <p className="font-mono text-sm">
+                      <span className="text-red-500 line-through">{formatINR(pendingRevision.changes_summary.budget_change.old)}</span>
+                      <span className="mx-1">→</span>
+                      <span className="text-green-600 font-semibold">{formatINR(pendingRevision.changes_summary.budget_change.new)}</span>
+                    </p>
+                  </div>
+                )}
+                {pendingRevision.changes_summary.cost_heads_added?.length > 0 && (
+                  <div className="bg-white rounded-lg p-3 border border-green-200">
+                    <p className="text-xs text-slate-500">Cost Heads Added</p>
+                    <p className="text-green-600 font-medium">+{pendingRevision.changes_summary.cost_heads_added.length}</p>
+                  </div>
+                )}
+                {pendingRevision.changes_summary.cost_heads_removed?.length > 0 && (
+                  <div className="bg-white rounded-lg p-3 border border-red-200">
+                    <p className="text-xs text-slate-500">Cost Heads Removed</p>
+                    <p className="text-red-600 font-medium">-{pendingRevision.changes_summary.cost_heads_removed.length}</p>
+                  </div>
+                )}
+              </div>
+              <div className="mt-3 p-3 bg-white rounded-lg border border-amber-200">
+                <p className="text-sm font-medium text-slate-700">Reason for Revision:</p>
+                <p className="text-sm text-slate-600 mt-1">{pendingRevision.revision_reason}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Header */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
@@ -1752,10 +2123,15 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
             </Avatar>
             <div>
               <h1 className="text-2xl font-bold text-slate-900">{campaign.brand_name}</h1>
-              <div className="flex items-center gap-3 mt-2">
+              <div className="flex items-center gap-3 mt-2 flex-wrap">
                 {campaign.campaign_code && (
-                  <span className="font-mono text-sm bg-green-100 text-green-700 px-3 py-1 rounded-lg font-medium">
+                  <span className="font-mono text-sm bg-green-100 text-green-700 px-3 py-1 rounded-lg font-medium flex items-center gap-2">
                     {campaign.campaign_code}
+                    {(campaign.current_revision_number || 0) > 0 && (
+                      <span className="bg-green-600 text-white text-xs px-1.5 py-0.5 rounded">
+                        v{campaign.current_revision_number}
+                      </span>
+                    )}
                   </span>
                 )}
                 <StatusBadge status={campaign.approval_status} />
@@ -1769,137 +2145,609 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
             </div>
           </div>
           
-          {['ceo', 'admin'].includes(user.role) && campaign.approval_status === 'pending_approval' && (
-            <div className="flex gap-3">
+          <div className="flex gap-3">
+            {canUploadRevision && (
               <Button 
-                onClick={() => setRejectModalOpen(true)} 
-                variant="outline" 
-                className="border-red-200 text-red-600 hover:bg-red-50"
-                disabled={actionLoading}
+                variant="outline"
+                className="border-amber-200 text-amber-700 hover:bg-amber-50"
+                onClick={() => setShowRevisionUpload(true)}
               >
-                <X className="w-4 h-4 mr-2" />
-                Reject
+                <RefreshCw className="w-4 h-4 mr-2" />
+                Upload Revision
               </Button>
-              <Button 
-                onClick={handleApprove} 
-                className="bg-[#22c55e] hover:bg-[#16a34a] text-white"
-                disabled={actionLoading}
-              >
-                {actionLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
-                Approve
-              </Button>
+            )}
+            {['ceo', 'admin'].includes(user.role) && campaign.approval_status === 'pending_approval' && (
+              <>
+                <Button 
+                  onClick={() => setRejectModalOpen(true)} 
+                  variant="outline" 
+                  className="border-red-200 text-red-600 hover:bg-red-50"
+                  disabled={actionLoading}
+                >
+                  <X className="w-4 h-4 mr-2" />
+                  Reject
+                </Button>
+                <Button 
+                  onClick={handleApprove} 
+                  className="bg-[#22c55e] hover:bg-[#16a34a] text-white"
+                  disabled={actionLoading}
+                >
+                  {actionLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
+                  Approve
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-2 border-b border-slate-200">
+        <button
+          onClick={() => setActiveTab('details')}
+          className={`px-4 py-2 font-medium text-sm border-b-2 -mb-px transition-colors ${
+            activeTab === 'details' 
+              ? 'border-[#22c55e] text-[#22c55e]' 
+              : 'border-transparent text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          Details
+        </button>
+        <button
+          onClick={() => setActiveTab('history')}
+          className={`px-4 py-2 font-medium text-sm border-b-2 -mb-px transition-colors flex items-center gap-2 ${
+            activeTab === 'history' 
+              ? 'border-[#22c55e] text-[#22c55e]' 
+              : 'border-transparent text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <History className="w-4 h-4" />
+          Revision History
+          {revisions.length > 0 && (
+            <span className="bg-slate-100 text-slate-600 text-xs px-2 py-0.5 rounded-full">
+              {revisions.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Details Tab */}
+      {activeTab === 'details' && (
+        <>
+          {/* Financial Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+              <h3 className="text-sm font-medium text-slate-500 mb-3">Invoice Details</h3>
+              <div className="space-y-3">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Invoice Amount</span>
+                  <span className="font-mono font-semibold text-slate-900">{formatINR(campaign.invoice_amount)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">GST ({campaign.gst_rate || 18}%)</span>
+                  <span className="font-mono text-slate-900">{formatINR(campaign.gst_amount)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">TDS ({campaign.tds_rate || 10}%)</span>
+                  <span className="font-mono text-red-600">-{formatINR(campaign.tds_amount)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+              <h3 className="text-sm font-medium text-slate-500 mb-3">Receivables</h3>
+              <div className="space-y-3">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Total Receivable</span>
+                  <span className="font-mono font-semibold text-[#22c55e]">{formatINR(campaign.total_receivable)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Received</span>
+                  <span className="font-mono text-slate-900">{formatINR(0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Outstanding</span>
+                  <span className="font-mono text-amber-600">{formatINR(campaign.total_receivable)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+              <h3 className="text-sm font-medium text-slate-500 mb-3">Budget Summary</h3>
+              <div className="space-y-3">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Total Budget</span>
+                  <span className="font-mono font-semibold text-slate-900">{formatINR(totalBudget)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Actual Spend</span>
+                  <span className="font-mono text-slate-900">{formatINR(0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Margin</span>
+                  <span className="font-mono text-[#22c55e]">
+                    {campaign.invoice_amount ? ((campaign.invoice_amount - totalBudget) / campaign.invoice_amount * 100).toFixed(1) : 0}%
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Cost Heads */}
+          {costHeads.length > 0 && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 bg-violet-100 rounded-lg flex items-center justify-center">
+                    <PieChart className="w-4 h-4 text-violet-600" />
+                  </div>
+                  <h2 className="font-semibold text-slate-900">Cost Heads</h2>
+                  <span className="bg-slate-100 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">
+                    {costHeads.length}
+                  </span>
+                </div>
+              </div>
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-slate-50 hover:bg-slate-50">
+                    <TableHead className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Name</TableHead>
+                    <TableHead className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Category</TableHead>
+                    <TableHead className="text-xs font-semibold text-slate-500 uppercase tracking-wider text-right">Budget</TableHead>
+                    <TableHead className="text-xs font-semibold text-slate-500 uppercase tracking-wider w-48">Progress</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {costHeads.map((ch, index) => {
+                    const percentage = totalBudget > 0 ? (ch.budgeted_amount / totalBudget * 100) : 0;
+                    return (
+                      <TableRow key={index}>
+                        <TableCell className="font-medium text-slate-900">{ch.name}</TableCell>
+                        <TableCell className="text-slate-500 capitalize">{ch.category}</TableCell>
+                        <TableCell className="text-right font-mono text-slate-900">{formatINR(ch.budgeted_amount)}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <div className="flex-1 progress-bar-track">
+                              <div className="progress-bar-fill bg-[#22c55e]" style={{ width: `${percentage}%` }} />
+                            </div>
+                            <span className="text-xs text-slate-500 w-10">{percentage.toFixed(0)}%</span>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Revision History Tab */}
+      {activeTab === 'history' && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+          <h2 className="text-lg font-semibold text-slate-900 mb-6">Revision History</h2>
+          
+          <div className="relative">
+            {/* Timeline line */}
+            <div className="absolute left-6 top-0 bottom-0 w-0.5 bg-slate-200" />
+            
+            {/* Revisions */}
+            <div className="space-y-6">
+              {revisions.map((rev, index) => (
+                <div key={rev.id} className="relative flex gap-4">
+                  {/* Timeline dot */}
+                  <div className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center ${
+                    rev.status === 'approved' ? 'bg-green-100' :
+                    rev.status === 'rejected' ? 'bg-red-100' :
+                    'bg-amber-100'
+                  }`}>
+                    {rev.status === 'approved' ? (
+                      <CheckCircle2 className="w-5 h-5 text-green-600" />
+                    ) : rev.status === 'rejected' ? (
+                      <XCircle className="w-5 h-5 text-red-600" />
+                    ) : (
+                      <Clock className="w-5 h-5 text-amber-600" />
+                    )}
+                  </div>
+                  
+                  {/* Content */}
+                  <div className="flex-1 pb-6">
+                    <div className="bg-slate-50 rounded-lg p-4">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-900">Revision #{rev.revision_number}</span>
+                            <StatusBadge status={rev.status === 'pending_revision_approval' ? 'pending_approval' : rev.status} />
+                          </div>
+                          <p className="text-sm text-slate-500 mt-1">
+                            {formatDate(rev.created_at)} • Uploaded by {rev.uploader_name || 'Unknown'}
+                          </p>
+                        </div>
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          className="border-slate-200"
+                          onClick={() => setViewChangesModal(rev)}
+                        >
+                          <Eye className="w-4 h-4 mr-1" />
+                          View Changes
+                        </Button>
+                      </div>
+                      
+                      <div className="mt-3 pt-3 border-t border-slate-200">
+                        <p className="text-sm text-slate-600"><strong>Reason:</strong> {rev.revision_reason}</p>
+                        {rev.changes_summary?.invoice_change && (
+                          <p className="text-sm text-slate-600 mt-1">
+                            <strong>Invoice:</strong>{' '}
+                            <span className="font-mono text-red-500 line-through">{formatINR(rev.changes_summary.invoice_change.old)}</span>
+                            {' → '}
+                            <span className="font-mono text-green-600">{formatINR(rev.changes_summary.invoice_change.new)}</span>
+                            {' '}
+                            <span className={`text-xs ${parseFloat(rev.changes_summary.invoice_change.percentage) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                              ({parseFloat(rev.changes_summary.invoice_change.percentage) >= 0 ? '+' : ''}{rev.changes_summary.invoice_change.percentage}%)
+                            </span>
+                          </p>
+                        )}
+                        {rev.status === 'approved' && rev.approver_name && (
+                          <p className="text-sm text-green-600 mt-2">
+                            ✓ Approved by {rev.approver_name} on {formatDate(rev.approved_at)}
+                          </p>
+                        )}
+                        {rev.status === 'rejected' && (
+                          <p className="text-sm text-red-600 mt-2">
+                            ✗ Rejected{rev.rejecter_name ? ` by ${rev.rejecter_name}` : ''}: {rev.rejected_reason}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              
+              {/* Original Version */}
+              <div className="relative flex gap-4">
+                <div className="relative z-10 w-12 h-12 rounded-full bg-slate-200 flex items-center justify-center">
+                  <Lock className="w-5 h-5 text-slate-600" />
+                </div>
+                <div className="flex-1">
+                  <div className="bg-slate-100 rounded-lg p-4">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-slate-700">Original Version</span>
+                      <span className="bg-slate-300 text-slate-700 text-xs px-2 py-0.5 rounded">v0</span>
+                    </div>
+                    <p className="text-sm text-slate-500 mt-1">
+                      {formatDate(campaign.created_at)} • Original upload
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          {revisions.length === 0 && (
+            <div className="text-center py-8">
+              <History className="w-12 h-12 mx-auto mb-3 text-slate-300" />
+              <p className="text-slate-500">No revisions yet</p>
+              {canUploadRevision && (
+                <Button 
+                  className="mt-4 bg-[#22c55e] hover:bg-[#16a34a] text-white"
+                  onClick={() => setShowRevisionUpload(true)}
+                >
+                  Upload First Revision
+                </Button>
+              )}
             </div>
           )}
         </div>
-      </div>
-
-      {/* Financial Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-          <h3 className="text-sm font-medium text-slate-500 mb-3">Invoice Details</h3>
-          <div className="space-y-3">
-            <div className="flex justify-between">
-              <span className="text-slate-600">Invoice Amount</span>
-              <span className="font-mono font-semibold text-slate-900">{formatINR(campaign.invoice_amount)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">GST ({campaign.gst_rate || 18}%)</span>
-              <span className="font-mono text-slate-900">{formatINR(campaign.gst_amount)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">TDS ({campaign.tds_rate || 10}%)</span>
-              <span className="font-mono text-red-600">-{formatINR(campaign.tds_amount)}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-          <h3 className="text-sm font-medium text-slate-500 mb-3">Receivables</h3>
-          <div className="space-y-3">
-            <div className="flex justify-between">
-              <span className="text-slate-600">Total Receivable</span>
-              <span className="font-mono font-semibold text-[#22c55e]">{formatINR(campaign.total_receivable)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">Received</span>
-              <span className="font-mono text-slate-900">{formatINR(0)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">Outstanding</span>
-              <span className="font-mono text-amber-600">{formatINR(campaign.total_receivable)}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-          <h3 className="text-sm font-medium text-slate-500 mb-3">Budget Summary</h3>
-          <div className="space-y-3">
-            <div className="flex justify-between">
-              <span className="text-slate-600">Total Budget</span>
-              <span className="font-mono font-semibold text-slate-900">{formatINR(totalBudget)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">Actual Spend</span>
-              <span className="font-mono text-slate-900">{formatINR(0)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">Margin</span>
-              <span className="font-mono text-[#22c55e]">
-                {campaign.invoice_amount ? ((campaign.invoice_amount - totalBudget) / campaign.invoice_amount * 100).toFixed(1) : 0}%
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Cost Heads */}
-      {costHeads.length > 0 && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
-          <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-violet-100 rounded-lg flex items-center justify-center">
-                <PieChart className="w-4 h-4 text-violet-600" />
-              </div>
-              <h2 className="font-semibold text-slate-900">Cost Heads</h2>
-              <span className="bg-slate-100 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">
-                {costHeads.length}
-              </span>
-            </div>
-          </div>
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-slate-50 hover:bg-slate-50">
-                <TableHead className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Name</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Category</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-500 uppercase tracking-wider text-right">Budget</TableHead>
-                <TableHead className="text-xs font-semibold text-slate-500 uppercase tracking-wider w-48">Progress</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {costHeads.map((ch, index) => {
-                const percentage = totalBudget > 0 ? (ch.budgeted_amount / totalBudget * 100) : 0;
-                return (
-                  <TableRow key={index}>
-                    <TableCell className="font-medium text-slate-900">{ch.name}</TableCell>
-                    <TableCell className="text-slate-500 capitalize">{ch.category}</TableCell>
-                    <TableCell className="text-right font-mono text-slate-900">{formatINR(ch.budgeted_amount)}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div className="flex-1 progress-bar-track">
-                          <div className="progress-bar-fill bg-[#22c55e]" style={{ width: `${percentage}%` }} />
-                        </div>
-                        <span className="text-xs text-slate-500 w-10">{percentage.toFixed(0)}%</span>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
       )}
 
-      {/* Reject Modal */}
+      {/* Revision Upload Modal */}
+      <Dialog open={showRevisionUpload} onOpenChange={setShowRevisionUpload}>
+        <DialogContent className="bg-white border-slate-200 max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900">Upload Revision</DialogTitle>
+            <DialogDescription className="text-slate-500">
+              Upload a new Excel file to revise this campaign. Changes will be submitted for CEO approval.
+            </DialogDescription>
+          </DialogHeader>
+          
+          {!revisionPreview ? (
+            <div className="space-y-4">
+              <label className="upload-zone flex flex-col items-center justify-center p-8 cursor-pointer">
+                <input type="file" accept=".xlsx,.xls" onChange={handleRevisionFileSelect} className="hidden" />
+                {revisionUploading ? (
+                  <Loader2 className="w-12 h-12 animate-spin text-[#22c55e]" />
+                ) : (
+                  <>
+                    <FileSpreadsheet className="w-12 h-12 text-[#22c55e] mb-3" />
+                    <p className="text-sm text-slate-600">Drop your revised Excel file here or click to browse</p>
+                  </>
+                )}
+              </label>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="bg-slate-50 rounded-lg p-4">
+                <p className="text-sm font-medium text-slate-700 mb-2">File: {revisionFile?.name}</p>
+              </div>
+              
+              {/* Side by side comparison */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="border border-slate-200 rounded-lg p-4">
+                  <h4 className="font-medium text-slate-500 mb-3 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-red-400" /> Current (Old)
+                  </h4>
+                  <div className="space-y-2 text-sm">
+                    <div className={`flex justify-between p-2 rounded ${revisionChanges?.invoice?.changed ? 'bg-amber-50' : ''}`}>
+                      <span className="text-slate-600">Invoice Amount</span>
+                      <span className="font-mono text-slate-900">{formatINR(campaign.invoice_amount)}</span>
+                    </div>
+                    <div className="flex justify-between p-2">
+                      <span className="text-slate-600">Total Receivable</span>
+                      <span className="font-mono text-slate-900">{formatINR(campaign.total_receivable)}</span>
+                    </div>
+                    <div className="flex justify-between p-2">
+                      <span className="text-slate-600">BD Owner</span>
+                      <span className="text-slate-900">{campaign.bd_owner || '-'}</span>
+                    </div>
+                    <div className="flex justify-between p-2">
+                      <span className="text-slate-600">Cost Heads</span>
+                      <span className="text-slate-900">{costHeads.length}</span>
+                    </div>
+                    <div className="flex justify-between p-2">
+                      <span className="text-slate-600">Total Budget</span>
+                      <span className="font-mono text-slate-900">{formatINR(totalBudget)}</span>
+                    </div>
+                  </div>
+                </div>
+                
+                <div className="border border-green-200 rounded-lg p-4 bg-green-50/30">
+                  <h4 className="font-medium text-green-700 mb-3 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-green-500" /> New (Revised)
+                  </h4>
+                  <div className="space-y-2 text-sm">
+                    <div className={`flex justify-between p-2 rounded ${revisionChanges?.invoice?.changed ? 'bg-amber-100' : ''}`}>
+                      <span className="text-slate-600">Invoice Amount</span>
+                      <span className="font-mono text-green-700 font-semibold">{formatINR(revisionPreview.invoice_amount)}</span>
+                    </div>
+                    <div className="flex justify-between p-2">
+                      <span className="text-slate-600">Total Receivable</span>
+                      <span className="font-mono text-green-700">{formatINR(revisionPreview.total_receivable)}</span>
+                    </div>
+                    <div className="flex justify-between p-2">
+                      <span className="text-slate-600">BD Owner</span>
+                      <span className="text-slate-900">{revisionPreview.bd_owner || campaign.bd_owner || '-'}</span>
+                    </div>
+                    <div className="flex justify-between p-2">
+                      <span className="text-slate-600">Cost Heads</span>
+                      <span className="text-slate-900">{(revisionPreview.cost_heads || []).length}</span>
+                    </div>
+                    <div className="flex justify-between p-2">
+                      <span className="text-slate-600">Total Budget</span>
+                      <span className="font-mono text-green-700">{formatINR((revisionPreview.cost_heads || []).reduce((s, c) => s + (c.budgeted_amount || 0), 0))}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              
+              {/* Changes summary */}
+              {revisionChanges && (
+                <div className="space-y-2">
+                  {revisionChanges.costHeadsAdded.length > 0 && (
+                    <div className="bg-green-50 border border-green-200 rounded-lg p-3">
+                      <p className="text-sm font-medium text-green-700 flex items-center gap-2">
+                        <Plus className="w-4 h-4" /> Added Cost Heads ({revisionChanges.costHeadsAdded.length})
+                      </p>
+                      <div className="mt-2 text-sm text-green-600">
+                        {revisionChanges.costHeadsAdded.map((ch, i) => (
+                          <span key={i} className="inline-block bg-green-100 px-2 py-1 rounded mr-2 mb-1">
+                            {ch.name}: {formatINR(ch.budgeted_amount)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {revisionChanges.costHeadsRemoved.length > 0 && (
+                    <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+                      <p className="text-sm font-medium text-red-700 flex items-center gap-2">
+                        <Minus className="w-4 h-4" /> Removed Cost Heads ({revisionChanges.costHeadsRemoved.length})
+                      </p>
+                      <div className="mt-2 text-sm text-red-600">
+                        {revisionChanges.costHeadsRemoved.map((ch, i) => (
+                          <span key={i} className="inline-block bg-red-100 px-2 py-1 rounded mr-2 mb-1 line-through">
+                            {ch.name}: {formatINR(ch.budgeted_amount)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {revisionChanges.costHeadsModified.length > 0 && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                      <p className="text-sm font-medium text-amber-700 flex items-center gap-2">
+                        <Edit className="w-4 h-4" /> Modified Cost Heads ({revisionChanges.costHeadsModified.length})
+                      </p>
+                      <div className="mt-2 text-sm text-amber-700">
+                        {revisionChanges.costHeadsModified.map((ch, i) => (
+                          <div key={i} className="inline-block bg-amber-100 px-2 py-1 rounded mr-2 mb-1">
+                            {ch.name}: <span className="line-through text-red-500">{formatINR(ch.old)}</span> → <span className="text-green-600">{formatINR(ch.new)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              
+              {/* Revision Reason */}
+              <div className="space-y-2">
+                <Label className="text-slate-700 font-medium">
+                  Reason for Revision <span className="text-red-500">*</span>
+                </Label>
+                <Textarea
+                  placeholder="Explain why this revision is needed..."
+                  value={revisionReason}
+                  onChange={(e) => setRevisionReason(e.target.value)}
+                  className="bg-white border-slate-200 text-slate-900"
+                  rows={3}
+                />
+              </div>
+            </div>
+          )}
+          
+          <DialogFooter>
+            <Button 
+              variant="outline" 
+              onClick={() => {
+                setShowRevisionUpload(false);
+                setRevisionFile(null);
+                setRevisionPreview(null);
+                setRevisionChanges(null);
+                setRevisionReason('');
+              }} 
+              className="border-slate-200"
+            >
+              Cancel
+            </Button>
+            {revisionPreview && (
+              <Button 
+                onClick={handleSubmitRevision} 
+                className="bg-[#22c55e] hover:bg-[#16a34a] text-white"
+                disabled={revisionUploading || !revisionReason.trim()}
+              >
+                {revisionUploading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
+                Submit Revision for Approval
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* View Changes Modal */}
+      <Dialog open={!!viewChangesModal} onOpenChange={() => setViewChangesModal(null)}>
+        <DialogContent className="bg-white border-slate-200 max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900">
+              Revision #{viewChangesModal?.revision_number} Changes
+            </DialogTitle>
+            <DialogDescription className="text-slate-500">
+              Comparison between this revision and the previous version
+            </DialogDescription>
+          </DialogHeader>
+          
+          {viewChangesModal?.changes_summary && (
+            <div className="space-y-4">
+              {/* Invoice Change */}
+              <div className={`p-4 rounded-lg border-l-4 ${
+                viewChangesModal.changes_summary.invoice_change?.old !== viewChangesModal.changes_summary.invoice_change?.new
+                  ? 'bg-amber-50 border-l-amber-400'
+                  : 'bg-slate-50 border-l-slate-200'
+              }`}>
+                <p className="text-sm font-medium text-slate-700">Invoice Amount</p>
+                <div className="flex items-center gap-3 mt-1">
+                  <span className="font-mono text-red-500 line-through">
+                    {formatINR(viewChangesModal.changes_summary.invoice_change?.old)}
+                  </span>
+                  <span className="text-slate-400">→</span>
+                  <span className="font-mono text-green-600 font-semibold">
+                    {formatINR(viewChangesModal.changes_summary.invoice_change?.new)}
+                  </span>
+                </div>
+              </div>
+              
+              {/* Budget Change */}
+              <div className={`p-4 rounded-lg border-l-4 ${
+                viewChangesModal.changes_summary.budget_change?.old !== viewChangesModal.changes_summary.budget_change?.new
+                  ? 'bg-amber-50 border-l-amber-400'
+                  : 'bg-slate-50 border-l-slate-200'
+              }`}>
+                <p className="text-sm font-medium text-slate-700">Total Budget</p>
+                <div className="flex items-center gap-3 mt-1">
+                  <span className="font-mono text-red-500 line-through">
+                    {formatINR(viewChangesModal.changes_summary.budget_change?.old)}
+                  </span>
+                  <span className="text-slate-400">→</span>
+                  <span className="font-mono text-green-600 font-semibold">
+                    {formatINR(viewChangesModal.changes_summary.budget_change?.new)}
+                  </span>
+                </div>
+              </div>
+              
+              {/* Cost Heads Changes */}
+              {viewChangesModal.changes_summary.cost_heads_added?.length > 0 && (
+                <div className="bg-green-50 p-4 rounded-lg border-l-4 border-l-green-400">
+                  <p className="text-sm font-medium text-green-700 mb-2">
+                    Added Cost Heads (+{viewChangesModal.changes_summary.cost_heads_added.length})
+                  </p>
+                  {viewChangesModal.changes_summary.cost_heads_added.map((ch, i) => (
+                    <div key={i} className="text-sm text-green-600">
+                      + {ch.name}: {formatINR(ch.amount)}
+                    </div>
+                  ))}
+                </div>
+              )}
+              
+              {viewChangesModal.changes_summary.cost_heads_removed?.length > 0 && (
+                <div className="bg-red-50 p-4 rounded-lg border-l-4 border-l-red-400">
+                  <p className="text-sm font-medium text-red-700 mb-2">
+                    Removed Cost Heads (-{viewChangesModal.changes_summary.cost_heads_removed.length})
+                  </p>
+                  {viewChangesModal.changes_summary.cost_heads_removed.map((ch, i) => (
+                    <div key={i} className="text-sm text-red-600 line-through">
+                      - {ch.name}: {formatINR(ch.amount)}
+                    </div>
+                  ))}
+                </div>
+              )}
+              
+              {viewChangesModal.changes_summary.cost_heads_modified?.length > 0 && (
+                <div className="bg-amber-50 p-4 rounded-lg border-l-4 border-l-amber-400">
+                  <p className="text-sm font-medium text-amber-700 mb-2">
+                    Modified Cost Heads ({viewChangesModal.changes_summary.cost_heads_modified.length})
+                  </p>
+                  {viewChangesModal.changes_summary.cost_heads_modified.map((ch, i) => (
+                    <div key={i} className="text-sm text-amber-700">
+                      {ch.name}:{' '}
+                      <span className="font-mono line-through text-red-500">{formatINR(ch.old_amount)}</span>
+                      {' → '}
+                      <span className="font-mono text-green-600">{formatINR(ch.new_amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              
+              {/* Revision Info */}
+              <div className="bg-slate-50 p-4 rounded-lg">
+                <p className="text-sm font-medium text-slate-700">Revision Reason</p>
+                <p className="text-sm text-slate-600 mt-1">{viewChangesModal.revision_reason}</p>
+              </div>
+              
+              {viewChangesModal.status === 'approved' && (
+                <div className="bg-green-50 p-4 rounded-lg">
+                  <p className="text-sm text-green-700">
+                    ✓ Approved by {viewChangesModal.approver_name || 'Unknown'} on {formatDate(viewChangesModal.approved_at)}
+                  </p>
+                </div>
+              )}
+              
+              {viewChangesModal.status === 'rejected' && (
+                <div className="bg-red-50 p-4 rounded-lg">
+                  <p className="text-sm text-red-700">
+                    ✗ Rejected: {viewChangesModal.rejected_reason}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+          
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setViewChangesModal(null)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reject Campaign Modal */}
       <Dialog open={rejectModalOpen} onOpenChange={setRejectModalOpen}>
         <DialogContent className="bg-white border-slate-200">
           <DialogHeader>
@@ -1921,6 +2769,33 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
             <Button onClick={handleReject} className="bg-red-600 hover:bg-red-700 text-white" disabled={actionLoading}>
               {actionLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
               Reject Campaign
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reject Revision Modal */}
+      <Dialog open={revisionRejectModalOpen} onOpenChange={setRevisionRejectModalOpen}>
+        <DialogContent className="bg-white border-slate-200">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900">Reject Revision</DialogTitle>
+            <DialogDescription className="text-slate-500">
+              Please provide a reason for rejecting this revision.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            placeholder="Enter rejection reason..."
+            value={revisionRejectReason}
+            onChange={(e) => setRevisionRejectReason(e.target.value)}
+            className="bg-white border-slate-200 text-slate-900"
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRevisionRejectModalOpen(false)} className="border-slate-200">
+              Cancel
+            </Button>
+            <Button onClick={handleRejectRevision} className="bg-red-600 hover:bg-red-700 text-white" disabled={actionLoading}>
+              {actionLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+              Reject Revision
             </Button>
           </DialogFooter>
         </DialogContent>
