@@ -225,17 +225,81 @@ const LoginPage = ({ onLogin, sessionExpired }) => {
   );
 };
 
+// Notification Sound Generator using Web Audio API
+const playNotificationSound = () => {
+  try {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    
+    // First tone (higher pitch)
+    const osc1 = audioContext.createOscillator();
+    const gain1 = audioContext.createGain();
+    osc1.connect(gain1);
+    gain1.connect(audioContext.destination);
+    osc1.frequency.value = 880; // A5 note
+    osc1.type = 'sine';
+    gain1.gain.setValueAtTime(0.3, audioContext.currentTime);
+    gain1.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.15);
+    osc1.start(audioContext.currentTime);
+    osc1.stop(audioContext.currentTime + 0.15);
+    
+    // Second tone (slightly lower, delayed)
+    const osc2 = audioContext.createOscillator();
+    const gain2 = audioContext.createGain();
+    osc2.connect(gain2);
+    gain2.connect(audioContext.destination);
+    osc2.frequency.value = 1174.66; // D6 note
+    osc2.type = 'sine';
+    gain2.gain.setValueAtTime(0, audioContext.currentTime + 0.1);
+    gain2.gain.setValueAtTime(0.3, audioContext.currentTime + 0.1);
+    gain2.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+    osc2.start(audioContext.currentTime + 0.1);
+    osc2.stop(audioContext.currentTime + 0.3);
+    
+    // Cleanup
+    setTimeout(() => audioContext.close(), 500);
+  } catch (err) {
+    console.error('Failed to play notification sound:', err);
+  }
+};
+
 // Notification Bell Component
 const NotificationBell = ({ user }) => {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
+  const [isShaking, setIsShaking] = useState(false);
+  const previousCountRef = useRef(null);
+  const isInitialLoadRef = useRef(true);
 
   const fetchNotifications = useCallback(async () => {
     try {
       const data = await api('notifications');
-      setNotifications(data.notifications || []);
-      setUnreadCount(data.unreadCount || 0);
+      const newNotifications = data.notifications || [];
+      const newUnreadCount = data.unreadCount || 0;
+      
+      // Check if this is a NEW notification (not initial load)
+      if (!isInitialLoadRef.current && previousCountRef.current !== null) {
+        if (newUnreadCount > previousCountRef.current) {
+          // New notification arrived - play sound and shake
+          playNotificationSound();
+          setIsShaking(true);
+          setTimeout(() => setIsShaking(false), 1000);
+          
+          // Show toast for new notification
+          if (newNotifications.length > 0 && newNotifications[0]) {
+            toast(newNotifications[0].title, {
+              description: newNotifications[0].message,
+            });
+          }
+        }
+      }
+      
+      // Update state
+      setNotifications(newNotifications);
+      setUnreadCount(newUnreadCount);
+      previousCountRef.current = newUnreadCount;
+      isInitialLoadRef.current = false;
+      
     } catch (err) {
       console.error('Failed to fetch notifications:', err);
     }
@@ -243,7 +307,7 @@ const NotificationBell = ({ user }) => {
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 10000);
+    const interval = setInterval(fetchNotifications, 5000); // Poll every 5 seconds
     return () => clearInterval(interval);
   }, [fetchNotifications]);
 
@@ -251,6 +315,7 @@ const NotificationBell = ({ user }) => {
     try {
       await api('notifications/read-all', { method: 'PATCH' });
       setUnreadCount(0);
+      previousCountRef.current = 0;
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     } catch (err) {
       console.error('Failed to mark all as read:', err);
@@ -268,7 +333,7 @@ const NotificationBell = ({ user }) => {
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative">
+        <Button variant="ghost" size="icon" className={`relative ${isShaking ? 'animate-bell-shake' : ''}`}>
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
             <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-[10px] font-bold flex items-center justify-center notification-dot">

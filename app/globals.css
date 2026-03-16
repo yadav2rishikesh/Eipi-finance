@@ -103,3 +103,22 @@ body {
 .notification-dot {
   animation: pulse 2s ease-in-out infinite;
 }
+
+/* Bell shake animation for new notifications */
+@keyframes bell-shake {
+  0%, 100% { transform: rotate(0deg); }
+  10% { transform: rotate(15deg); }
+  20% { transform: rotate(-15deg); }
+  30% { transform: rotate(12deg); }
+  40% { transform: rotate(-12deg); }
+  50% { transform: rotate(8deg); }
+  60% { transform: rotate(-8deg); }
+  70% { transform: rotate(4deg); }
+  80% { transform: rotate(-4deg); }
+  90% { transform: rotate(2deg); }
+}
+
+.animate-bell-shake {
+  animation: bell-shake 1s ease-in-out;
+  transform-origin: top center;
+}
