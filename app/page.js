@@ -1306,7 +1306,7 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
               </div>
             )}
             
-            {/* Action Buttons */}
+            {/* Action Buttons - ONLY for CEO and Admin */}
             <div className="flex gap-4 pt-4">
               <Button 
                 className="flex-1 bg-green-600 hover:bg-green-700"
@@ -1325,6 +1325,64 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
                 ❌ Reject Campaign
               </Button>
             </div>
+          </CardContent>
+        </Card>
+      )}
+      
+      {/* Read-only Pending View (for non-CEO/Admin users) */}
+      {campaign.approval_status === 'pending_approval' && !canApprove && (
+        <Card className="bg-yellow-500/10 border-yellow-500/30">
+          <CardHeader>
+            <CardTitle className="text-yellow-500">⏳ Pending Approval</CardTitle>
+            <CardDescription>This campaign is awaiting CEO/Admin approval. You will receive a notification once approved.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {/* Financial Summary - Read Only */}
+            <div className="grid grid-cols-4 gap-4">
+              <div className="p-4 rounded-lg bg-[#0a0a0f] text-center">
+                <p className="text-xs text-muted-foreground">Invoice</p>
+                <p className="text-lg font-bold">{formatINR(campaign.invoice_amount)}</p>
+              </div>
+              <div className="p-4 rounded-lg bg-[#0a0a0f] text-center">
+                <p className="text-xs text-muted-foreground">GST ({campaign.gst_rate}%)</p>
+                <p className="text-lg font-bold text-green-500">+{formatINR(campaign.gst_amount)}</p>
+              </div>
+              <div className="p-4 rounded-lg bg-[#0a0a0f] text-center">
+                <p className="text-xs text-muted-foreground">TDS ({campaign.tds_rate}%)</p>
+                <p className="text-lg font-bold text-red-500">-{formatINR(campaign.tds_amount)}</p>
+              </div>
+              <div className="p-4 rounded-lg bg-[#6366f1]/20 text-center border border-[#6366f1]/30">
+                <p className="text-xs text-muted-foreground">Total Receivable</p>
+                <p className="text-lg font-bold text-[#6366f1]">{formatINR(campaign.total_receivable)}</p>
+              </div>
+            </div>
+            
+            {/* Cost Heads - Read Only */}
+            {campaign.cost_heads && campaign.cost_heads.length > 0 && (
+              <div>
+                <h4 className="text-sm font-medium mb-2">Cost Heads</h4>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-[rgba(255,255,255,0.06)]">
+                      <TableHead>Name</TableHead>
+                      <TableHead>Category</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {campaign.cost_heads.map((head) => (
+                      <TableRow key={head.id} className="border-[rgba(255,255,255,0.06)]">
+                        <TableCell>{head.name}</TableCell>
+                        <TableCell className="capitalize">{head.category?.replace('_', ' ')}</TableCell>
+                        <TableCell className="text-right">{formatINR(head.budgeted_amount)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+            
+            {/* No action buttons for non-CEO/Admin users */}
           </CardContent>
         </Card>
       )}
