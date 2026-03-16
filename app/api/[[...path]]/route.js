@@ -155,6 +155,23 @@ export async function GET(request, { params }) {
       return NextResponse.json({ users: allUsers }, { headers: corsHeaders() });
     }
     
+    // GET /api/admin/users - List all users (admin/ceo only)
+    if (path === 'admin/users') {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      if (!['ceo', 'admin'].includes(user.role)) {
+        return NextResponse.json({ error: 'Access denied. Only CEO and Admin can manage users.' }, { status: 403, headers: corsHeaders() });
+      }
+      
+      const users = await getCollection('users');
+      const allUsers = await users.find({}).project({ password: 0 }).sort({ created_at: -1 }).toArray();
+      
+      return NextResponse.json({ users: allUsers }, { headers: corsHeaders() });
+    }
+    
     // GET /api/bd-owners - Unique BD owners
     if (path === 'bd-owners') {
       const user = await getUserFromRequest(request);
@@ -239,6 +256,54 @@ export async function POST(request, { params }) {
       }
       
       return NextResponse.json({ message: 'Seeded 5 users', users: seedUsers.map(u => ({ email: u.email, role: u.role })) }, { headers: corsHeaders() });
+    }
+    
+    // POST /api/admin/users - Create new user (admin/ceo only)
+    if (path === 'admin/users') {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      if (!['ceo', 'admin'].includes(user.role)) {
+        return NextResponse.json({ error: 'Access denied. Only CEO and Admin can manage users.' }, { status: 403, headers: corsHeaders() });
+      }
+      
+      const body = await request.json();
+      const { name, email, role, password } = body;
+      
+      // Validation
+      if (!name || !name.trim()) {
+        return NextResponse.json({ error: 'Full name is required' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      if (!email || !email.trim()) {
+        return NextResponse.json({ error: 'Email is required' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(email)) {
+        return NextResponse.json({ error: 'Invalid email format' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      const validRoles = ['ceo', 'admin', 'sales_manager', 'sales_team', 'bd_team', 'finance'];
+      if (!role || !validRoles.includes(role)) {
+        return NextResponse.json({ error: 'Invalid role selected' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      if (!password || password.length < 8) {
+        return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      try {
+        const newUser = await createUser(email.trim(), password, name.trim(), role);
+        return NextResponse.json({ user: newUser, message: 'User created successfully' }, { headers: corsHeaders() });
+      } catch (error) {
+        if (error.message === 'User already exists') {
+          return NextResponse.json({ error: 'A user with this email already exists' }, { status: 400, headers: corsHeaders() });
+        }
+        throw error;
+      }
     }
     
     // POST /api/upload - Upload Excel file
@@ -552,6 +617,35 @@ export async function DELETE(request, { params }) {
       await writeAuditLog('campaigns', id, 'SOFT_DELETE', user.id, oldData, { deleted_at: new Date() });
       
       return NextResponse.json({ success: true }, { headers: corsHeaders() });
+    }
+    
+    // DELETE /api/admin/users/[id] - Delete user (admin/ceo only)
+    if (path.match(/^admin\/users\/[^/]+$/)) {
+      const user = await getUserFromRequest(request);
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: corsHeaders() });
+      }
+      
+      if (!['ceo', 'admin'].includes(user.role)) {
+        return NextResponse.json({ error: 'Access denied. Only CEO and Admin can manage users.' }, { status: 403, headers: corsHeaders() });
+      }
+      
+      const id = path.split('/')[2];
+      const users = await getCollection('users');
+      const targetUser = await users.findOne({ id });
+      
+      if (!targetUser) {
+        return NextResponse.json({ error: 'User not found' }, { status: 404, headers: corsHeaders() });
+      }
+      
+      // Prevent self-deletion
+      if (targetUser.id === user.id) {
+        return NextResponse.json({ error: 'You cannot delete your own account' }, { status: 400, headers: corsHeaders() });
+      }
+      
+      await users.deleteOne({ id });
+      
+      return NextResponse.json({ success: true, message: 'User deleted successfully' }, { headers: corsHeaders() });
     }
     
     return NextResponse.json({ error: 'Not found' }, { status: 404, headers: corsHeaders() });

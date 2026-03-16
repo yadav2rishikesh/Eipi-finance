@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Bell, Upload, LayoutDashboard, FileText, LogOut, ChevronDown, Check, X, Copy, AlertCircle, FileSpreadsheet, Clock, User, Building2, IndianRupee, Loader2, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
+import { Bell, Upload, LayoutDashboard, FileText, LogOut, ChevronDown, Check, X, Copy, AlertCircle, FileSpreadsheet, Clock, User, Building2, IndianRupee, Loader2, CheckCircle2, XCircle, AlertTriangle, Users, Eye, EyeOff, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -97,14 +97,29 @@ const StatusBadge = ({ status }) => {
 // Role Badge Component
 const RoleBadge = ({ role }) => {
   const config = {
-    ceo: { label: 'CEO', color: 'bg-purple-500/20 text-purple-400' },
-    admin: { label: 'Admin', color: 'bg-blue-500/20 text-blue-400' },
-    sales_manager: { label: 'Sales Manager', color: 'bg-green-500/20 text-green-400' },
+    ceo: { label: 'CEO', color: 'bg-indigo-500/20 text-indigo-400' },
+    admin: { label: 'Admin', color: 'bg-purple-500/20 text-purple-400' },
+    sales_manager: { label: 'Sales Manager', color: 'bg-blue-500/20 text-blue-400' },
     sales_team: { label: 'Sales', color: 'bg-cyan-500/20 text-cyan-400' },
-    bd_team: { label: 'BD', color: 'bg-orange-500/20 text-orange-400' }
+    bd_team: { label: 'BD', color: 'bg-green-500/20 text-green-400' },
+    finance: { label: 'Finance', color: 'bg-yellow-500/20 text-yellow-400' }
   };
   const { label, color } = config[role] || { label: role, color: 'bg-gray-500/20 text-gray-400' };
   return <span className={`px-2 py-0.5 rounded text-xs font-medium ${color}`}>{label}</span>;
+};
+
+// User Role Badge for table (larger, pill style)
+const UserRoleBadge = ({ role }) => {
+  const config = {
+    ceo: { label: 'CEO', color: 'bg-indigo-500/20 text-indigo-400 border-indigo-500/30' },
+    admin: { label: 'Admin', color: 'bg-purple-500/20 text-purple-400 border-purple-500/30' },
+    sales_manager: { label: 'Sales Manager', color: 'bg-blue-500/20 text-blue-400 border-blue-500/30' },
+    sales_team: { label: 'Sales', color: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30' },
+    bd_team: { label: 'BD', color: 'bg-green-500/20 text-green-400 border-green-500/30' },
+    finance: { label: 'Finance', color: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30' }
+  };
+  const { label, color } = config[role] || { label: role, color: 'bg-gray-500/20 text-gray-400 border-gray-500/30' };
+  return <span className={`px-3 py-1 rounded-full text-xs font-medium border ${color}`}>{label}</span>;
 };
 
 // Login Page Component
@@ -307,11 +322,18 @@ const NotificationBell = ({ user }) => {
 
 // Sidebar Layout Component
 const AppLayout = ({ user, currentPage, setCurrentPage, onLogout, children }) => {
+  const canManageUsers = ['ceo', 'admin'].includes(user.role);
+  
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'upload', label: 'Upload', icon: Upload },
     { id: 'campaigns', label: 'Campaigns', icon: FileText },
   ];
+  
+  // Add Users link for admin/ceo only
+  if (canManageUsers) {
+    navItems.push({ id: 'users', label: 'Users', icon: Users });
+  }
 
   return (
     <div className="min-h-screen flex">
@@ -1362,6 +1384,360 @@ const CampaignDetailPage = ({ user, campaignId, setCurrentPage }) => {
   );
 };
 
+// Users Management Page Component
+const UsersPage = ({ user }) => {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [userToDelete, setUserToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  
+  // Form state
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  
+  // Form errors
+  const [errors, setErrors] = useState({});
+
+  const fetchUsers = useCallback(async () => {
+    try {
+      const data = await api('admin/users');
+      setUsers(data.users || []);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [fetchUsers]);
+
+  const validateForm = () => {
+    const newErrors = {};
+    
+    if (!name.trim()) {
+      newErrors.name = 'Full name is required';
+    }
+    
+    if (!email.trim()) {
+      newErrors.email = 'Email is required';
+    } else {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(email)) {
+        newErrors.email = 'Invalid email format';
+      }
+    }
+    
+    if (!role) {
+      newErrors.role = 'Please select a role';
+    }
+    
+    if (!password) {
+      newErrors.password = 'Password is required';
+    } else if (password.length < 8) {
+      newErrors.password = 'Password must be at least 8 characters';
+    }
+    
+    if (!confirmPassword) {
+      newErrors.confirmPassword = 'Please confirm your password';
+    } else if (password !== confirmPassword) {
+      newErrors.confirmPassword = 'Passwords do not match';
+    }
+    
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleCreateUser = async (e) => {
+    e.preventDefault();
+    
+    if (!validateForm()) {
+      return;
+    }
+    
+    setCreating(true);
+    try {
+      await api('admin/users', {
+        method: 'POST',
+        body: { name: name.trim(), email: email.trim(), role, password }
+      });
+      
+      toast.success('User created successfully');
+      
+      // Clear form
+      setName('');
+      setEmail('');
+      setRole('');
+      setPassword('');
+      setConfirmPassword('');
+      setErrors({});
+      
+      // Refresh users list
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!userToDelete) return;
+    
+    setDeleting(true);
+    try {
+      await api(`admin/users/${userToDelete.id}`, { method: 'DELETE' });
+      toast.success('User deleted successfully');
+      setDeleteModalOpen(false);
+      setUserToDelete(null);
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const openDeleteModal = (targetUser) => {
+    setUserToDelete(targetUser);
+    setDeleteModalOpen(true);
+  };
+
+  const roleOptions = [
+    { value: 'ceo', label: 'CEO' },
+    { value: 'admin', label: 'Admin' },
+    { value: 'sales_manager', label: 'Sales Manager' },
+    { value: 'sales_team', label: 'Sales Team' },
+    { value: 'bd_team', label: 'BD Team' },
+    { value: 'finance', label: 'Finance' }
+  ];
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-2xl font-bold">User Management</h1>
+        <p className="text-muted-foreground">Create and manage user accounts</p>
+      </div>
+      
+      {/* Create User Form */}
+      <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+        <CardHeader>
+          <CardTitle className="text-lg">Create New User</CardTitle>
+          <CardDescription>Add a new user to the system</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleCreateUser} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Full Name */}
+              <div className="space-y-2">
+                <Label htmlFor="name">Full Name</Label>
+                <Input
+                  id="name"
+                  type="text"
+                  placeholder="John Doe"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (errors.name) setErrors(prev => ({ ...prev, name: '' }));
+                  }}
+                  className={`bg-[#1a1a24] border-[rgba(255,255,255,0.06)] ${errors.name ? 'border-red-500' : ''}`}
+                />
+                {errors.name && <p className="text-xs text-red-500">{errors.name}</p>}
+              </div>
+              
+              {/* Email */}
+              <div className="space-y-2">
+                <Label htmlFor="user-email">Email</Label>
+                <Input
+                  id="user-email"
+                  type="email"
+                  placeholder="john@eipi.com"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (errors.email) setErrors(prev => ({ ...prev, email: '' }));
+                  }}
+                  className={`bg-[#1a1a24] border-[rgba(255,255,255,0.06)] ${errors.email ? 'border-red-500' : ''}`}
+                />
+                {errors.email && <p className="text-xs text-red-500">{errors.email}</p>}
+              </div>
+              
+              {/* Role */}
+              <div className="space-y-2">
+                <Label>Role</Label>
+                <Select value={role} onValueChange={(value) => {
+                  setRole(value);
+                  if (errors.role) setErrors(prev => ({ ...prev, role: '' }));
+                }}>
+                  <SelectTrigger className={`bg-[#1a1a24] border-[rgba(255,255,255,0.06)] ${errors.role ? 'border-red-500' : ''}`}>
+                    <SelectValue placeholder="Select a role" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+                    {roleOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.role && <p className="text-xs text-red-500">{errors.role}</p>}
+              </div>
+              
+              {/* Password */}
+              <div className="space-y-2">
+                <Label htmlFor="user-password">Password</Label>
+                <div className="relative">
+                  <Input
+                    id="user-password"
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Minimum 8 characters"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (errors.password) setErrors(prev => ({ ...prev, password: '' }));
+                    }}
+                    className={`bg-[#1a1a24] border-[rgba(255,255,255,0.06)] pr-10 ${errors.password ? 'border-red-500' : ''}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {errors.password && <p className="text-xs text-red-500">{errors.password}</p>}
+              </div>
+              
+              {/* Confirm Password */}
+              <div className="space-y-2 md:col-span-2 md:w-1/2">
+                <Label htmlFor="confirm-password">Confirm Password</Label>
+                <div className="relative">
+                  <Input
+                    id="confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    placeholder="Re-enter password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (errors.confirmPassword) setErrors(prev => ({ ...prev, confirmPassword: '' }));
+                    }}
+                    className={`bg-[#1a1a24] border-[rgba(255,255,255,0.06)] pr-10 ${errors.confirmPassword ? 'border-red-500' : ''}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white"
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {errors.confirmPassword && <p className="text-xs text-red-500">{errors.confirmPassword}</p>}
+              </div>
+            </div>
+            
+            <div className="pt-2">
+              <Button type="submit" className="bg-[#6366f1] hover:bg-[#5558e3]" disabled={creating}>
+                {creating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <User className="w-4 h-4 mr-2" />}
+                Create User
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+      
+      {/* Users List */}
+      <Card className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+        <CardHeader>
+          <CardTitle className="text-lg">Users List</CardTitle>
+          <CardDescription>{users.length} total users</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="w-8 h-8 animate-spin text-[#6366f1]" />
+            </div>
+          ) : users.length === 0 ? (
+            <div className="py-12 text-center">
+              <Users className="w-12 h-12 mx-auto mb-3 opacity-30" />
+              <p className="font-medium">No users yet</p>
+              <p className="text-sm text-muted-foreground mt-1">Create your first user using the form above</p>
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow className="border-[rgba(255,255,255,0.06)] hover:bg-transparent">
+                  <TableHead>Name</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Created Date</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {users.map((u) => (
+                  <TableRow key={u.id} className="border-[rgba(255,255,255,0.06)]">
+                    <TableCell className="font-medium">{u.name}</TableCell>
+                    <TableCell className="text-muted-foreground">{u.email}</TableCell>
+                    <TableCell><UserRoleBadge role={u.role} /></TableCell>
+                    <TableCell className="text-muted-foreground">{formatDate(u.created_at)}</TableCell>
+                    <TableCell className="text-right">
+                      {u.id !== user.id ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                          onClick={() => openDeleteModal(u)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">(You)</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+      
+      {/* Delete Confirmation Modal */}
+      <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+        <DialogContent className="bg-[#12121a] border-[rgba(255,255,255,0.06)]">
+          <DialogHeader>
+            <DialogTitle>Delete User</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete <strong>{userToDelete?.name}</strong> ({userToDelete?.email})?
+              This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button 
+              variant="destructive" 
+              onClick={handleDeleteUser}
+              disabled={deleting}
+            >
+              {deleting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Trash2 className="w-4 h-4 mr-2" />}
+              Delete User
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
 // Main App Component
 export default function App() {
   const [user, setUser] = useState(null);
@@ -1469,6 +1845,9 @@ export default function App() {
           campaignId={selectedCampaignId}
           setCurrentPage={setCurrentPage}
         />
+      )}
+      {currentPage === 'users' && ['ceo', 'admin'].includes(user.role) && (
+        <UsersPage user={user} />
       )}
     </AppLayout>
   );
