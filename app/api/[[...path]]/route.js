@@ -373,7 +373,7 @@ export async function POST(request, { params }) {
       }
       
       if (!parsed.invoice_amount || parsed.invoice_amount <= 0) {
-        return NextResponse.json({ error: 'Invoice amount is required and must be greater than 0' }, { status: 422, headers: corsHeaders() });
+        return NextResponse.json({ error: 'Invoice amount is required' }, { status: 422, headers: corsHeaders() });
       }
       
       // Store file (base64 encoded in DB for simplicity)

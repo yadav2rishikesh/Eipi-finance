@@ -1759,6 +1759,7 @@ export default function App() {
   const [selectedCampaignId, setSelectedCampaignId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [uploadKey, setUploadKey] = useState(0); // Key to force UploadPage remount
 
   useEffect(() => {
     // Check URL params for page routing
@@ -1829,27 +1830,35 @@ export default function App() {
     return <LoginPage onLogin={handleLogin} sessionExpired={sessionExpired} />;
   }
 
+  // Custom setCurrentPage that resets upload key when navigating to upload
+  const handleSetCurrentPage = (page) => {
+    if (page === 'upload') {
+      setUploadKey(prev => prev + 1);
+    }
+    setCurrentPage(page);
+  };
+
   return (
     <AppLayout
       user={user}
       currentPage={currentPage}
-      setCurrentPage={setCurrentPage}
+      setCurrentPage={handleSetCurrentPage}
       onLogout={handleLogout}
     >
       {currentPage === 'dashboard' && (
         <DashboardPage 
           user={user} 
-          setCurrentPage={setCurrentPage}
+          setCurrentPage={handleSetCurrentPage}
           setSelectedCampaignId={setSelectedCampaignId}
         />
       )}
       {currentPage === 'upload' && (
-        <UploadPage user={user} setCurrentPage={setCurrentPage} />
+        <UploadPage key={`upload-${uploadKey}`} user={user} setCurrentPage={handleSetCurrentPage} />
       )}
       {currentPage === 'campaigns' && (
         <CampaignsPage 
           user={user} 
-          setCurrentPage={setCurrentPage}
+          setCurrentPage={handleSetCurrentPage}
           setSelectedCampaignId={setSelectedCampaignId}
         />
       )}
@@ -1857,7 +1866,7 @@ export default function App() {
         <CampaignDetailPage 
           user={user}
           campaignId={selectedCampaignId}
-          setCurrentPage={setCurrentPage}
+          setCurrentPage={handleSetCurrentPage}
         />
       )}
       {currentPage === 'users' && ['ceo', 'admin'].includes(user.role) && (
